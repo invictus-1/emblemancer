@@ -11,7 +11,7 @@
 <script src="js/main.js" type="module"></script>
 </head>
 <body class="home">
-<div id="home"></div>
+<div id="home"><canvas id="world"></canvas><div id="shelf"></div></div>
 <div id="app">
   <header id="top"></header>
   <div id="opts"></div>
@@ -21,6 +21,8 @@
   <footer id="foot"><span id="hint"></span><span id="read"></span></footer>
 </div>
 <div id="pop" hidden></div>
+<div id="playbar"><span id="tally"></span><span>Click the pet, or click anywhere in the picture.</span><button id="unplay" class="main">Back to the Gallery</button></div>
 <div id="toast" role="status"></div>
+<canvas id="wipe" hidden></canvas>
 </body>
 </html>

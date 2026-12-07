@@ -8,8 +8,10 @@ import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE,
 import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw } from './stage.js';
 import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror } from './panels.js';
 import { build } from './presets.js';
+import { initWorld, world, play } from './pets.js';
+import { choose, readPicture, pictureShape } from './import.js';
 
-const $ = s => document.querySelector(s), home = $('#home');
+const $ = s => document.querySelector(s), home = $('#shelf');
 
 // ---------- saving ----------
 let timer = 0, saving = Promise.resolve(), unsaved = false, failed = false, extras = null, again = false; const cards = {}; // newest gallery card of each drawing
@@ -18,7 +20,7 @@ on('changed', () => { unsaved = true; label('Saving…'); clearTimeout(timer); t
 // Pictures are drawn and packed by a worker on another processor core, so a big export never freezes the app.
 let studio = null, jobs = new Map(), jobId = 0;
 function picture(b, size, { type, quality, back, max }) { // b: the part of the page to show
-  const k = size / Math.max(b.w, b.h), q = { id: ++jobId, x: b.x, y: b.y, k, w: Math.max(1, Math.round(b.w * k)), h: Math.max(1, Math.round(b.h * k)), t: STILL, type, quality, back, max, doc: { w: S.doc.w, h: S.doc.h, bg: S.doc.bg, objs: S.doc.objs.filter(o => !o.hide).map(bake), imgs: S.doc.imgs } };
+  const k = size / Math.max(b.w, b.h), q = { id: ++jobId, x: b.x, y: b.y, k, w: Math.max(1, Math.round(b.w * k)), h: Math.max(1, Math.round(b.h * k)), t: STILL, type, quality, back, max, doc: { w: S.doc.w, h: S.doc.h, bg: S.doc.bg, objs: S.doc.objs.filter(o => !o.hide && !o.ref).map(bake), imgs: S.doc.imgs } };
   const here = async () => { await Promise.all(q.doc.objs.map(o => o.fill.img && pictureLoaded(o.fill.img))); const c = new OffscreenCanvas(q.w, q.h), g = c.getContext('2d'); if (back) { g.fillStyle = back; g.fillRect(0, 0, q.w, q.h); } g.scale(k, k); g.translate(-b.x, -b.y); drawPage(g, k, STILL, { bg: false, objs: q.doc.objs, max }); return c.convertToBlob({ type, quality }); };
   if (studio === false) return here();
   if (!studio) { const w = studio = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), fail = () => { studio = false; const l = [...jobs.values()]; jobs.clear(); l.forEach(j => j.here().then(j.ok, j.no)); }; w.onerror = fail; w.onmessage = ({ data: m }) => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); if (m.blob) j.ok(m.blob); else j.no(new Error(m.err)); }; }
@@ -50,10 +52,10 @@ addEventListener('pagehide', () => save()); document.addEventListener('visibilit
 
 // ---------- documents ----------
 const fresh = (w, ht, name) => ({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, w, h: ht, bg: '#0b0f0c', objs: [], imgs: {}, t: Date.now() });
-function show(d) { closePop(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
+function show(d) { closePop(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); world(); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
 function create(w, ht, name, f) { const d = fresh(w, ht, name); show(d); if (f) { const o = build(f); S.doc.objs.push(...o); commit(); refresh(); fitPage(); } else emit('changed'); sound('place'); }
 async function open(id) { const t = await kv.get('doc/' + id); if (!t) return toast('That art could not be found.'); show(JSON.parse(t)); label('Saved'); }
-async function goHome() { if (busy()) return; if (!await saveAll()) return toast('Your art is not saved yet, so it stays open. Try again in a moment.'); await settled(1500); if (busy() || unsaved) return; sessionStorage.removeItem('open'); document.body.classList.add('home'); closePop(); redraw(); gallery(); }
+async function goHome() { if (busy()) return; if (!await saveAll()) return toast('Your art is not saved yet, so it stays open. Try again in a moment.'); await settled(1500); if (busy() || unsaved) return; sessionStorage.removeItem('open'); document.body.classList.add('home'); closePop(); redraw(); gallery(); world(); }
 
 // ---------- gallery ----------
 let bin = false;
@@ -65,17 +67,18 @@ async function gallery() {
     ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { delete cards[m.id]; kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
     : [btn('Export', null, async () => { await open(m.id); exportPop(); }), btn('Copy', null, async () => { const d = JSON.parse(await kv.get('doc/' + m.id)); d.id = fresh(1, 1, '').id; d.name = m.name + ' copy'; d.t = Date.now(); delete d.live; await kv.put('doc/' + d.id, JSON.stringify(d)); put({ ...m, id: d.id, name: d.name, t: d.t }); }), btn('Delete', null, () => { m.gone = Date.now(); put(m); toast('Moved to Deleted art. You can put it back.'); }, 'bad')]));
   const nb = (n, w, t, cls) => h('button', { class: cls || '', onclick: () => create(w, t, 'New ' + n.toLowerCase()) }, n, h('small', 0, `${w} × ${t}`));
-  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), btn('Settings and themes', 'gear', settingsPop)),
+  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), btn('Settings and themes', 'gear', settingsPop)),
     ...(bin ? [] : [h('h2', { style: 'margin-top:0' }, 'Make something new'), h('div', { class: 'new' }, nb('Logo', 1000, 1000, 'main'), nb('Icon', 512, 512), nb('Wallpaper', 1920, 1080), nb('Thumbnail', 1280, 720), h('button', { onclick: pickFile }, 'Open a file', h('small', 0, 'SVG, PNG or JPG')))]),
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
-document.addEventListener('theme', () => { if (document.body.classList.contains('home')) gallery(); });
+document.addEventListener('theme', () => { if (document.body.classList.contains('home')) { gallery(); world(); } });
+$('#unplay').addEventListener('click', () => play(false)); document.addEventListener('crown', e => toast(`${e.detail} loves you. It wears a crown now!`));
 
 // ---------- export ----------
 const clean = n => n.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 80) || 'Art';
 function render(x, size) { // x: {kind, size, clear, trim}
   const b = x.trim ? inkBox() : { x: 0, y: 0, w: S.doc.w, h: S.doc.h }, k = size / Math.max(b.w, b.h), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.w * k)); c.height = Math.max(1, Math.round(b.h * k)); const g = c.getContext('2d');
-  if (x.kind === 'jpg' || !x.clear) { g.fillStyle = S.doc.bg || (x.kind === 'jpg' ? '#ffffff' : 'transparent'); if (S.doc.bg || x.kind === 'jpg') g.fillRect(0, 0, c.width, c.height); } g.scale(k, k); g.translate(-b.x, -b.y); drawPage(g, k, STILL, { bg: false, max: Math.max(1400, size) }); return c;
+  if (x.kind === 'jpg' || !x.clear) { g.fillStyle = S.doc.bg || (x.kind === 'jpg' ? '#ffffff' : 'transparent'); if (S.doc.bg || x.kind === 'jpg') g.fillRect(0, 0, c.width, c.height); } g.scale(k, k); g.translate(-b.x, -b.y); drawPage(g, k, STILL, { bg: false, objs: S.doc.objs.filter(o => !o.ref), max: Math.max(1400, size) }); return c;
 }
 async function makeBlob(x) {
   if (x.kind === 'svg') return new Blob([toSVG({ bg: !x.clear, box: x.trim ? inkBox() : { x: 0, y: 0, w: S.doc.w, h: S.doc.h } })], { type: 'image/svg+xml' });
@@ -95,15 +98,16 @@ function exportPop() {
 }
 
 // ---------- import ----------
-function pickFile() { const i = h('input', { type: 'file', accept: '.svg,.png,.jpg,.jpeg,.webp,.gif' }); i.addEventListener('change', () => i.files[0] && importFile(i.files[0])); i.click(); }
-async function importFile(f, at) {
+function pickFile() { const i = h('input', { type: 'file', accept: '.svg,.png,.jpg,.jpeg,.webp,.gif' }); i.addEventListener('change', () => i.files[0] && importFile(i.files[0], null, true)); i.click(); }
+on('import', o => { if (o) choose(S.doc.imgs[o.fill.img], M.nameOf(o), o); else pickFile(); });
+async function importFile(f, at, ask) { // ask: show the menu with all the looks
   const svg = /svg/.test(f.type) || /\.svg$/i.test(f.name), isNew = document.body.classList.contains('home'), name = f.name.replace(/\.[^.]+$/, '');
   try {
     if (svg) { const r = readSVG(await f.text()); if (!r.objs.length) return toast('No shapes were found in that file.'); if (isNew) { show(fresh(Math.round(r.w), Math.round(r.h), name)); S.doc.bg = r.dark ? '#ffffff' : '#0b0f0c'; refresh(); } M.add(r.objs, !isNew); commit(); if (isNew) redraw(); if (r.skipped) toast(`Opened. ${r.skipped} thing${r.skipped > 1 ? 's' : ''} in the file could not be opened (text, or special effects).`); return; }
     if (!/^image\//.test(f.type)) return toast('That kind of file cannot be opened. Try SVG, PNG or JPG.');
-    const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); }), im = new Image(); im.src = url; await im.decode(); const w = im.naturalWidth, t = im.naturalHeight;
-    if (isNew) { const k = Math.min(1, 4000 / Math.max(w, t)); show(fresh(Math.round(w * k), Math.round(t * k), name)); } const id = 'i' + Date.now().toString(36), k = isNew ? S.doc.w / w : Math.min(1, S.doc.w * .8 / w, S.doc.h * .8 / t), c = at || (isNew ? [S.doc.w / 2, S.doc.h / 2] : viewCentre()); S.doc.imgs[id] = url;
-    const o = M.make('square', { x: c[0], y: c[1], w: w * k, h: t * k, fill: { t: 'img', img: id, a: '#36f06c', b: '#0b6b2e', ang: 90, pat: 'stripes', size: 40 }, name }); o.stroke.on = false; M.add([o]); commit(); sound('place');
+    const { url, w, h: t } = await readPicture(f, isNew ? 4096 : 2048); if (ask && !isNew) return choose(url, name);
+    if (isNew) { const k = Math.min(1, 4000 / Math.max(w, t)); show(fresh(Math.round(w * k), Math.round(t * k), name)); } const k = isNew ? S.doc.w / w : Math.min(1, S.doc.w * .8 / w, S.doc.h * .8 / t), c = at || (isNew ? [S.doc.w / 2, S.doc.h / 2] : viewCentre());
+    const o = pictureShape(url, w * k, t * k, c, name); M.add([o]); emit('born', [o]); commit(); sound('place');
   } catch (e) { toast('That file could not be opened: ' + (e.message || 'it may be damaged')); }
 }
 function readSVG(text) { // Inkscape files and any other SVG
@@ -134,20 +138,20 @@ let over = 0; addEventListener('dragenter', e => { if (e.dataTransfer?.types.inc
 addEventListener('paste', e => { if (document.body.classList.contains('home') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return; const f = [...e.clipboardData.files][0]; if (f && /^image/.test(f.type)) importFile(f); else M.paste(); });
 
 // ---------- keyboard ----------
-const KEYS = { v: 'select', n: 'nodes', s: 'shape', l: 'line', e: 'eraser', t: 'text', p: 'paint', c: 'connect', u: 'pull' };
+const KEYS = { v: 'select', n: 'nodes', s: 'shape', l: 'line', e: 'eraser', x: 'cut', t: 'text', p: 'paint', c: 'connect', u: 'pull' };
 addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range', k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl && /^[sopfrg+=-]$/.test(k)) e.preventDefault(); if (k === 'f5' || k === 'f3' || k === 'f7') e.preventDefault(); if (document.body.classList.contains('home')) { if (k === 'escape') closePop(); return; }
+  if (ctrl && /^[sopfrg+=-]$/.test(k)) e.preventDefault(); if (k === 'f5' || k === 'f3' || k === 'f7') e.preventDefault(); if (document.body.classList.contains('home')) { if (k === 'escape') { if ($('#pop').hidden) play(false); else closePop(); } return; }
   if (k === 'escape') { if (busy()) return; if (!$('#pop').hidden) return closePop(); document.activeElement?.blur(); if (S.tool !== 'select') setTool('select'); else M.select([]); return; } if (typing || busy() || !$('#pop').hidden) return;
   if (ctrl) { const f = { z: e.shiftKey ? M.redo : M.undo, y: M.redo, c: M.copySel, x: () => { M.copySel(); M.remove(); }, d: M.duplicate, a: () => M.select(S.doc.objs.filter(o => !o.lock && !o.hide).map(o => o.id)), g: e.shiftKey ? M.ungroup : M.group, e: exportPop, s: () => { save(); toast('Saved. (It also saves by itself.)'); } }[k]; if (f) { e.preventDefault(); f(); } return; }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.tool === 'nodes' && S.nodeSel) dropSelNode(); else if (S.tool === 'pull' && S.pullSel >= 0) { const o = M.selected()[0]; o.pulls = o.pulls.filter((_, i) => i !== S.pullSel); S.pullSel = -1; M.touch(o); commit(); emit('ui'); } else if (S.sel.length) M.remove(); return; }
   const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && S.sel.length) { e.preventDefault(); const m = e.shiftKey ? 10 : 1; M.shift(() => M.selected().forEach(o => { o.x += a[0] * m; o.y += a[1] * m; })); return; }
-  if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
+  if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (k === 'i') pickFile(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
 });
 
 // ---------- go ----------
 (async () => {
-  await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); await gallery(); document.body.dataset.ready = '1';
+  await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); initWorld(); await gallery(); world(); document.body.dataset.ready = '1';
   const last = sessionStorage.getItem('open'), n = +sessionStorage.getItem('back') || 0; if (last && n < 3) { sessionStorage.setItem('back', n + 1); await open(last); toast('Something went wrong, so the app started itself again. Your art is safe.'); setTimeout(() => sessionStorage.removeItem('back'), 20000); } // only after a crash
   let fonts = false; const getFonts = () => { if (fonts || !(S.tool === 'text' || M.selected().some(o => o.k === 'text'))) return; fonts = true; const l = Object.keys(FONTS), next = () => { const k = l.shift(); if (k) loadFont(k).finally(() => requestIdleCallback(next, { timeout: 400 })); }; next(); }; on('tool', getFonts); on('sel', getFonts); // one by one, and only when he uses text
   window.__t = { S, M, G }; // for dev/test.js

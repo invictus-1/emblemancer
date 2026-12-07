@@ -21,7 +21,7 @@ export async function saveFile(name, blob) { // returns where it went
 export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(name || ''), { method: 'POST' });
 
 // ---------- settings ----------
-export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false };
+export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', world: true, pets: {} };
 export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } }
 let t; export function keepSettings() { clearTimeout(t); t = setTimeout(() => kv.put('settings/main', JSON.stringify(set)), 250); }
 
@@ -36,6 +36,12 @@ export const THEMES = {
   ember: ['Dragon Fire', '#0e0806', '#170e0a', '#2a1811', '#4c2b1d', '#fdeee5', '#c3a290', '#ff7a2f', '#210a00', '#080403', '#1c120d', '#251811'],
   blood: ['Blood Moon', '#0e0607', '#180b0d', '#2c1318', '#521f29', '#fde9eb', '#c8989f', '#ff4559', '#210005', '#080304', '#1d0f12', '#271418'],
   ocean: ['Deep Sea', '#050d13', '#0a1620', '#122838', '#1f4560', '#e3f4ff', '#8fb3ca', '#35d4ff', '#001821', '#03080c', '#0e1d29', '#132635'],
+  storm: ['Thunder Peak', '#0a0d14', '#10151f', '#1c2433', '#33415a', '#eef3ff', '#a3b1cc', '#ffe14a', '#1d1700', '#06080d', '#131925', '#1a2231'],
+  clock: ['Clockwork', '#100c07', '#1a140c', '#2d2315', '#544125', '#fbf1de', '#c7b08c', '#e8a33d', '#1f1200', '#0a0704', '#1e170e', '#281f13'],
+  ice: ['Frost Keep', '#08121a', '#0e1c27', '#183040', '#2c5066', '#eefaff', '#a2c3d3', '#9be8ff', '#00202c', '#050c12', '#112230', '#172c3c'],
+  arcade: ['Neon Arcade', '#0c0616', '#140b24', '#251441', '#47267a', '#fbeaff', '#bfa0d8', '#ff4fd8', '#26001d', '#07030e', '#190e2c', '#221339'],
+  space: ['Event Horizon', '#050509', '#0b0b13', '#191926', '#32324a', '#f1f0ff', '#a5a4c4', '#a78bff', '#0e0033', '#020204', '#10101a', '#171724'],
+  tomb: ['Cursed Tomb', '#0f0d06', '#19160b', '#2a2613', '#4d4622', '#fdf6dd', '#c4b88c', '#35e0b0', '#00231a', '#090803', '#1d190d', '#272212'],
   meadow: ['Meadow (light)', '#dcebdd', '#eef7ee', '#ffffff', '#b4cfb8', '#12241a', '#48634f', '#0a8a3a', '#ffffff', '#c6dac9', '#ffffff', '#e8efe9'],
 };
 export function applyTheme(k = set.theme) {
@@ -45,10 +51,17 @@ export function applyTheme(k = set.theme) {
   document.body.classList.toggle('still', !set.motion); document.body.classList.toggle('big', !!set.big);
 }
 
-// ---------- sounds: tiny, made on the fly, no files ----------
-let ac, nap; const TONES = { pick: [[520, .04]], place: [[330, .05], [495, .07]], paint: [[620, .05], [780, .05]], erase: [[240, .05], [170, .08]], snap: [[440, .04], [880, .06]], fuse: [[294, .08], [440, .08], [587, .16]], save: [[523, .07], [784, .12]], tick: [[700, .025]] };
+// ---------- sounds: soft notes, made on the fly, no files. Every button press plays the next note of a gentle tune that never repeats ----------
+export const NOTES = { piano: 'Piano', box: 'Music box', harp: 'Harp' }; const TONE = { piano: { w: [0, 1, .45, .22, .13, .07, .05, .03, .02], len: 1.5, open: 7, up: 0, loud: 1 }, box: { w: [0, 1, 0, .04, .3, 0, 0, .1], len: 1.3, open: 14, up: 12, loud: .6 }, harp: { w: [0, 1, .6, .12, .05, .02], len: 1, open: 5, up: 0, loud: 1.05 } };
+const SCALE = [57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81]; let ac, nap, step = 5, last = 0, waves = {}; // five-note scale: any order sounds good
+const walk = () => { step += [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]; if (step < 1) step = 3; if (step > 10) step = 8; return SCALE[step]; };
+const PLAY = { tick: () => [[walk(), 0, .7]], pick: () => [[walk(), 0, .7]], place: () => [[60, 0, .9], [67, .09, .9]], paint: () => [[walk(), 0, .7], [walk(), .08, .6]], erase: () => [[57, 0, .8], [52, .1, .8]], cut: () => [[76, 0, .6], [69, .05, .7], [57, .1, .9]], snap: () => [[67, 0, .8], [74, .07, .8]], fuse: () => [[57, 0, .7], [64, .05, .7], [69, .1, .7], [76, .15, .8]], pet: () => [[76, 0, .6], [81, .08, .6]], save: () => [[67, 0, .7], [72, .09, .7], [76, .18, .8]] };
+export const quietFor = () => performance.now() - last; // how long ago the last sound was
 export function sound(n) {
-  if (!set.sound || !set.vol || !TONES[n]) return; ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume(); clearTimeout(nap); nap = setTimeout(() => ac.suspend(), 2500); // no sound running while nothing happens
-  let t = ac.currentTime + .005;
-  for (const [f, d] of TONES[n]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(set.vol / 100 * .16, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + d + .05); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .06); t += d * .8; }
+  last = performance.now(); if (!set.sound || !set.vol || !PLAY[n]) return; ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume(); clearTimeout(nap); nap = setTimeout(() => ac.suspend(), 3000); // no sound running while nothing happens
+  const T = TONE[set.notes] || TONE.piano, w = waves[set.notes] ||= ac.createPeriodicWave(new Float32Array(T.w.length), new Float32Array(T.w));
+  for (const [m, at, v] of PLAY[n]()) {
+    const f = 440 * 2 ** ((m + T.up - 69) / 12), t = ac.currentTime + .005 + at, p = set.vol / 100 * .2 * v * T.loud, o = ac.createOscillator(), q = ac.createBiquadFilter(), g = ac.createGain(); o.setPeriodicWave(w); o.frequency.value = f; q.frequency.setValueAtTime(f * T.open, t); q.frequency.exponentialRampToValueAtTime(f * 1.8, t + .5);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(p, t + .006); g.gain.exponentialRampToValueAtTime(p * .38, t + .2); g.gain.exponentialRampToValueAtTime(.0001, t + T.len); o.connect(q).connect(g).connect(ac.destination); o.start(t); o.stop(t + T.len + .02);
+  }
 }

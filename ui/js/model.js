@@ -15,6 +15,7 @@ export const S = {
   line: { w: 16, nodes: 2, curvy: 0, closed: false, erase: false, style: 'straight', stick: true },
   eraser: { w: 30, style: 'free', tip: 'round' },
   pull: { kind: 'spike', width: 60, copies: 1, mirror: false },
+  cut: { from: 'page', shape: 'star', size: 160, piece: false, keep: false },
   connect: { same: false, turn: true, size: false, mold: true, fuse: false, gap: 0 },
   shape: 'shield', magnet: true, pullSel: -1, nodeSel: null,
 };
@@ -138,7 +139,7 @@ export function scaleObj(o, sx, sy, styles) {
   if (o.fill.box) o.fill = { ...o.fill, box: [o.fill.box[0] * sx, o.fill.box[1] * sy, o.fill.box[2] * sx, o.fill.box[3] * sy] };
   if (styles) {
     o.stroke = { ...o.stroke, w: o.stroke.w * m }; o.glow = { ...o.glow, size: o.glow.size * m };
-    o.shadow = { ...o.shadow, dist: o.shadow.dist * m, blur: o.shadow.blur * m }; o.parts = { ...o.parts, size: o.parts.size * m, spread: o.parts.spread * m };
+    o.shadow = { ...o.shadow, dist: o.shadow.dist * m, blur: o.shadow.blur * m }; o.parts = { ...o.parts, size: o.parts.size * m, spread: o.parts.spread * m, ...(o.parts.more ? { more: o.parts.more.map(p => ({ ...p, size: p.size * m, spread: p.spread * m })) } : {}) };
     if (o.fill.t === 'pattern') o.fill = { ...o.fill, size: o.fill.size * m };
   }
   touch(o);
@@ -283,18 +284,23 @@ export function fuse(op, objs = sorted()) {
   const back = mul(inv(mat(base)), inv(I)); base.cs = xf(cs, back); base.name = op === 'union' ? 'Fused shape' : base.name; delete base.g; delete base.gr; recentre(base);
   const gone = sets.flat().slice(1).map(o => o.id); if (base.tw && sets.flat().slice(1).some(o => o.tw === base.tw)) noTwin(base); S.doc.objs = S.doc.objs.filter(o => !gone.includes(o.id)); S.sel = [base.id]; emit('sel'); commit(); emit('fused', base); return base;
 }
-export function erase(cutWorld, targets) { // cut a world-space shape out of objects; returns how many changed
+const reshape = (o, cs) => { const m = inv(mat(o)); if (isLine(o)) lineToShape(o); else toPath(o); o.cs = xf(cs, mul(inv(mat(o)), inv(m))); recentre(o); return o; };
+export function erase(cutWorld, targets, pieces) { // cut a world-space shape out of objects; returns how many changed. pieces: a list that gets the cut-out parts
   let n = 0; const cb = G.bounds(cutWorld), dead = [];
   for (const o of targets) {
     const b = worldBox(o), pad = isLine(o) ? o.stroke.w : 0; if (b.x1 + pad < cb.x0 || b.x0 - pad > cb.x1 || b.y1 + pad < cb.y0 || b.y0 - pad > cb.y1) continue;
     const k = xf(cutWorld, inv(mat(o))), sol = geo(o).solid, hit = G.bool(sol, k, 'overlap'); if (!hit || !hit.length) continue;
-    const left = G.bool(sol, k, 'cut'); if (!left) continue; n++;
+    const left = G.bool(sol, k, 'cut'); if (!left) continue; n++; if (pieces) { const c = noTwin(clone(o)); c.id = newId(); delete c.g; delete c.gr; pieces.push([reshape(c, hit), o]); c.name = nameOf(o) + ' piece'; }
     if (!left.length) { dead.push(o.id); continue; }
-    const m = inv(mat(o)); if (isLine(o)) lineToShape(o); else toPath(o);
-    o.cs = xf(left, mul(inv(mat(o)), inv(m))); recentre(o);
+    reshape(o, left);
   }
   if (dead.length) { S.doc.objs = S.doc.objs.filter(o => !dead.includes(o.id)); S.sel = S.sel.filter(i => !dead.includes(i)); }
   return n;
+}
+export function cutWith(sel, { piece, keep } = {}) { // shapes cut everything that lies below them
+  const ls = hook.all(sel), top = Math.max(...ls.map(o => S.doc.objs.indexOf(o))), whole = o => o.stroke.on && !isLine(o) ? G.union(geo(o).solid, G.outline(geo(o).cs, o.stroke.w)) : geo(o).solid, area = ls.map(o => xf(whole(o), mat(o))).reduce((a, b) => G.union(a, b)), got = piece ? [] : null;
+  const n = erase(area, S.doc.objs.filter((q, i) => i < top && !ls.includes(q) && !q.lock && !q.hide), got); if (!n) return 0;
+  if (!keep) S.doc.objs = S.doc.objs.filter(q => !ls.includes(q)); if (got) S.doc.objs.push(...got.map(q => q[0])); S.sel = got ? got.map(q => q[0].id) : keep ? sel.map(o => o.id) : []; if (got) emit('linked'); emit('sel'); commit(); emit('cut'); return n;
 }
 export function eraseWithLine(o) {
   const ls = hook.all([o]), cs = ls.map(o => xf(G.outline(geo(o).cs, o.stroke.w, o.stroke.cap === 'flat' ? 'butt' : 'round', 'round'), mat(o))).reduce((a, b) => G.union(a, b));

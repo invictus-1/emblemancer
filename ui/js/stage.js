@@ -125,9 +125,9 @@ function drawUI(now) {
   } else if (S.tool === 'nodes' || S.tool === 'line') { if (s.length === 1 && (S.tool === 'nodes' || s[0].k === 'line') && !drag?.fresh) drawNodes(s[0]); }
   else if (S.tool === 'pull') drawPulls(s[0]);
   else if (S.tool === 'spawn') drawSpawns(s[0]);
-  else s.forEach(o => trace(o, C.acc));
+  else s.forEach(o => trace(o, drag?.red ? C.bad : C.acc));
   if (!drag && hover) {
-    if (hover.o && !S.sel.includes(hover.o.id) && S.tool !== 'shape') trace(hover.o, C.acc, 1.5);
+    if (hover.o && S.tool === 'cut') ghost(() => trace(hover.o, C.bad, 2.5)); else if (hover.o && !S.sel.includes(hover.o.id) && S.tool !== 'shape') trace(hover.o, C.acc, 1.5);
     if (hover.edge) drawEdge(hover.edge); if (hover.ring) { dot(scr(hover.ring), hover.r, null, '#000', 3); dot(scr(hover.ring), hover.r, null, hover.color || '#fff', 1.5); }
   }
   for (const b of bursts) { const a = (now - b.t) / 520; if (a > 1) continue; for (const q of b.q) { const r = q.v * (1 - (1 - a) ** 3); ux.globalAlpha = 1 - a; dot([b.x + Math.cos(q.a) * r, b.y + Math.sin(q.a) * r], q.s * (1 - a), q.c); } } ux.globalAlpha = 1; bursts = bursts.filter(b => now - b.t < 520);
@@ -246,6 +246,16 @@ function eraserDown(p) {
       const cs = P.length < 2 || dist(P[0], P[P.length - 1]) + P.length * .01 < .05 ? (tip ? [G.ellipse(p[0], p[1], E.w / 2)] : [G.poly([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(v => [p[0] + v[0] * E.w / 2, p[1] + v[1] * E.w / 2]))]) : G.outline([G.smooth(P, false, free ? 1 : 0)], E.w, tip ? 'round' : 'butt', 'round');
       const s = selected().filter(o => !o.lock), n = M.erase(Mir.withFlips(cs), s.length ? s : S.doc.objs.filter(o => !o.lock && !o.hide)); if (n) { commit(); emit('sel'); sound('erase'); } else if (s.length) toast('Only the selected shape can be erased right now. Click "Erase everything" to erase other shapes too.');
     } };
+}
+
+// ---------- cut: a shape cuts whatever lies below it ----------
+let stamp = null; const stampAt = p => { const K = S.cut, d = SHAPES[K.shape], a = d.ar || 1; if (stamp?.k !== K.shape) stamp = M.make(K.shape); const w = K.size * Math.sqrt(a), h = K.size / Math.sqrt(a); if (stamp.w !== w || stamp.h !== h) { stamp.w = w; stamp.h = h; touch(stamp); } stamp.x = p[0]; stamp.y = p[1]; return stamp; };
+function cutDown(p) {
+  const K = S.cut, after = (s, miss) => { if (!M.cutWith(s, K)) { miss(); commit(); toast('Nothing lies below this shape, so nothing was cut.'); } else if (K.piece) setTool('select'); };
+  if (K.from === 'page') { const o = hit(p); if (!o) { M.select([]); return null; } if (!S.sel.includes(o.id)) M.select([o.id]); const d = moveDrag(p); d.up = () => after(selected(), () => { }); d.red = true; return d; } // click: cut right there. Drag: cut where it is dropped
+  let o = null; const ar = SHAPES[K.shape].ar || 1, mk = (x, y, w, h) => { if (!o) { o = M.make(K.shape); o.fill = { ...M.OFF.fill, t: 'solid', a: C.bad }; o.op = 60; o.stroke.on = false; M.add([o]); goLive([o]); } Object.assign(o, { x, y, w: Math.max(4, w), h: Math.max(4, h) }); touch(o); dirty = true; };
+  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.shiftKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space) mk(p[0], p[1], w * 2, h * 2); else mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
+    up() { if (o) K.size = Math.round(Math.sqrt(o.w * o.h)); else { const s = stampAt(p); mk(s.x, s.y, s.w, s.h); } emit('born', [o]); after([o], () => { const l = M.hook.all([o]); S.doc.objs = S.doc.objs.filter(q => !l.includes(q)); S.sel = []; emit('sel'); }); emit('ui'); } };
 }
 
 // ---------- nodes ----------
@@ -374,12 +384,12 @@ const spawnAt = (o, p) => (o?.parts.at || []).findIndex(a => dist(ap(mat(o), a),
 function drawSpawns(o) { if (!o) return; trace(o, C.acc, 1.5); for (const a of o.parts.at || []) { const p = scr(ap(mat(o), a)); knobDot(p, 8, C.acc, C.ink); dot(p, 13, null, C.acc, 1.5); } }
 function spawnDown(p) {
   const o = selected()[0]; if (!o) { const h = hit(p); if (h) M.select([h.id]); return null; } let i = spawnAt(o, p), go = false; const old = i >= 0;
-  const put = q => { const at = [...(o.parts.at || [])]; if (i < 0) i = at.length; at[i] = ap(inv(mat(o)), q); o.parts = { ...o.parts, on: true, from: 'custom', at }; dirty = true; }; if (!old) { put(p); sound('pick'); }
+  const put = q => { const at = [...(o.parts.at || [])]; if (i < 0) i = at.length; at[i] = ap(inv(mat(o)), q); o.parts = { ...o.parts, on: true, at, ...((o.parts.more || []).some(m => m.from === 'custom') ? {} : { from: 'custom' }) }; dirty = true; }; if (!old) { put(p); sound('pick'); }
   return { move(q) { if (!go && dist(p, q) < px(4)) return; if (!go) goLive([o]); go = true; put(q); hot = { p: scr(q), t: 0 }; }, up() { if (old && !go) { o.parts = { ...o.parts, at: o.parts.at.filter((_, j) => j !== i) }; sound('erase'); } commit(); emit('ui'); } };
 }
 
 // ---------- mouse ----------
-const DOWN = { select: selectDown, nodes: nodeDown, shape: shapeDown, line: lineDown, eraser: eraserDown, text: textDown, paint: paintDown, connect: connectDown, pull: pullDown, spawn: spawnDown };
+const DOWN = { select: selectDown, nodes: nodeDown, shape: shapeDown, line: lineDown, eraser: eraserDown, cut: cutDown, text: textDown, paint: paintDown, connect: connectDown, pull: pullDown, spawn: spawnDown };
 export function setTool(t) { if (drag) return; S.tool = t; S.nodeSel = null; S.pullSel = -1; hover = hot = null; if (t === 'nodes' && S.sel.length > 1) S.sel = []; emit('tool'); emit('sel'); cursor(); redrawUI(); }
 let hoverKey = '';
 function hoverAt(p) {
@@ -392,6 +402,7 @@ function hoverAt(p) {
     for (const [i, u] of (o1?.pulls || []).entries()) { const q = pullPts(o1, u); for (const k of i === S.pullSel ? ['b', 'w1', 'w2', 't'] : ['b', 't']) if (dist(q[k], p) < px(k === 'b' ? 9 : 13)) spot = scr(q[k]); }
     const o = spot ? null : hitNear(p), e = o && edgeOf(o, p); if (e) hover = { o, edge: { p: e.p } }; c = spot ? 'grab' : 'crosshair';
   }
+  else if (S.tool === 'cut') { const o = S.cut.from === 'page' ? hit(p) : stampAt(p); if (o) hover = { o, color: C.bad, ring: S.cut.from === 'page' ? null : p, r: 2 }; c = 'crosshair'; }
   else if (S.tool === 'paint') { const o = hit(p); hover = { o, ring: p, r: 11, color: S.brush[S.paintTab].color || S.brush.fill.a }; c = 'none'; }
   else if (S.tool === 'eraser') { hover = { ring: p, r: Math.max(2, S.eraser.w * S.view.z / 2), color: C.bad }; c = 'crosshair'; }
   else if (S.tool === 'line') { const k = o1?.k === 'line' && dotAt(o1, ap(inv(mat(o1)), p)); c = 'crosshair'; if (k) { spot = scr(ap(mat(o1), k.p)); c = 'grab'; } else { const q = stick(p); if (q) hover = { edge: { p: q } }; } }
@@ -426,6 +437,6 @@ export function initStage() {
   ui.addEventListener('wheel', e => { e.preventDefault(); if (drag && !drag.pan) return; const b = ui.getBoundingClientRect(); zoomBy(Math.pow(1.0016, -e.deltaY), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
   ui.addEventListener('dblclick', e => { if (S.tool !== 'select') return; const o = hit(toWorld(e)); if (!o) return; if (o.g && S.sel.length > 1) { S.sel = [o.id]; emit('sel'); redraw(); } else if (o.k === 'text') emit('editText'); else setTool('nodes'); });
   addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (e.key === 'Control' && !e.repeat) nudge(e); }); addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (e.key === 'Control') nudge(e); }); addEventListener('blur', () => { space = false; });
-  document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase'));
+  document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase')); on('cut', () => sound('cut'));
 }
 let needFit = false; export const fitSoon = () => { if (W && ui.parentElement.clientWidth) fitPage(); else needFit = true; };

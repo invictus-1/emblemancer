@@ -2,8 +2,8 @@
 // This file also runs inside worker.js, on another processor core.
 import { S, geo, mat, isLine, emit, worldBox } from './model.js';
 import * as G from './geom.js';
-import { emitParts, drawParts, dropSprites } from './parts.js';
-const { rad, lerp, TAU, clamp } = G;
+import { emitParts, drawParts, dropSprites, STILL, KINDS } from './parts.js';
+const { rad, lerp, TAU, clamp } = G, { min } = Math;
 
 // ---------- patterns: one tile, 10 units wide. Used by both the canvas and SVG export ----------
 const circ = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
@@ -65,8 +65,11 @@ function edgeSpots(g) { // evenly spaced points along the outline, each with the
   });
   if (!out.length) out.push([0, 0, 0, -1, 0]); return g.spots = out;
 }
-export function spec(o) {
-  const p = o.parts, g = geo(o), M = mat(o), R = G.trs(0, 0, o.r), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, mid = [(g.b.x0 + g.b.x1) / 2, (g.b.y0 + g.b.y1) / 2], ray = (x, y) => { const l = Math.hypot(x - mid[0], y - mid[1]) || 1; return [x, y, (x - mid[0]) / l, (y - mid[1]) / l, 0]; };
+const seeds = {}, seed = id => seeds[id] ??= [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) >>> 8;
+export const mixed = p => p.mix && p.more?.length ? p.more : []; // the extra kinds, when mixing is on
+export function spec(o) { const p = o.parts, q = specOf(o, p), more = mixed(p); q.seed = seed(o.tw || o.id); q.rare = p.rare; if (more.length) q.more = more.map(m => specOf(o, { ...m, at: p.at, back: p.back })); return q; }
+function specOf(o, p) {
+  const g = geo(o), M = mat(o), R = G.trs(0, 0, o.r), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, mid = [(g.b.x0 + g.b.x1) / 2, (g.b.y0 + g.b.y1) / 2], ray = (x, y) => { const l = Math.hypot(x - mid[0], y - mid[1]) || 1; return [x, y, (x - mid[0]) / l, (y - mid[1]) / l, 0]; };
   const f = o.tw && o.tf ? o.tf : 0, fx = f & 1 ? -1 : 1, fy = f & 2 ? -1 : 1, T = [f & 1 ? 2 * o.tc[0] : 0, f & 2 ? 2 * o.tc[1] : 0]; // a mirrored twin shows its particles mirrored too
   const to = l => l.map(s => { const q = G.ap(M, s), n = G.ap(R, [s[2], s[3]]); return [T[0] + q[0] * fx, T[1] + q[1] * fy, n[0] * fx, n[1] * fy, s[4]]; }); let from = p.from || 'edge', spots;
   if (from === 'custom') { if (p.at?.length) spots = to(p.at.map(q => ray(q[0], q[1]))); else from = 'edge'; }
@@ -75,7 +78,7 @@ export function spec(o) {
   else if (from === 'inside') { if (!g.deep) { g.deep = []; for (let i = 0; i < 900 && g.deep.length < 110; i++) { const x = lerp(g.b.x0, g.b.x1, rnd(i, 1)), y = lerp(g.b.y0, g.b.y1, rnd(i, 2)); if (G.inside(g.polys, [x, y])) g.deep.push(ray(x, y)); } } spots = g.deep.length ? to(g.deep) : null; }
   const edge = to(edgeSpots(g)); for (const s of edge) { b.x0 = Math.min(b.x0, s[0]); b.y0 = Math.min(b.y0, s[1]); b.x1 = Math.max(b.x1, s[0]); b.y1 = Math.max(b.y1, s[1]); }
   const w = b.x1 - b.x0, h = b.y1 - b.y0; if (!spots) { const k = { top: s => s[1] < b.y0 + h * .3, bottom: s => s[1] > b.y1 - h * .3, left: s => s[0] < b.x0 + w * .3, right: s => s[0] > b.x1 - w * .3 }[from]; spots = k ? edge.filter(k) : edge; if (!spots.length) spots = edge; }
-  return { flip: f ? [fx, 0, 0, fy, T[0], T[1]] : null, kind: p.kind, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
+  return { flip: f ? [fx, 0, 0, fy, T[0], T[1]] : null, kind: KINDS[p.kind] ? p.kind : 'embers', back: !!p.back, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
 }
 
 // ---------- one object ----------
@@ -98,7 +101,7 @@ export function drawObj(ctx, o, zoom, t, max = 1400, parts = true) {
   }
   ctx.restore(); if (bits && !o.parts.back) drawParts(ctx, bits, t, o.op / 100); ctx.restore();
 }
-export const STILL = 7.3; // the moment used for pictures and when movement is off
+export { STILL };
 export function drawPage(ctx, zoom, t, { bg = true, objs = S.doc.objs, max = 1400 } = {}) {
   if (bg && S.doc.bg) { ctx.fillStyle = S.doc.bg; ctx.fillRect(0, 0, S.doc.w, S.doc.h); }
   for (const o of objs) { try { drawObj(ctx, o, zoom, t, max); } catch (e) { console.error(e); } }
@@ -114,11 +117,12 @@ export function toSVG({ bg, box }) {
       soft(x, y, r, al, c) { if (!grads[c]) { grads[c] = 'p' + c.slice(1); defs += `<radialGradient id="p${c.slice(1)}"><stop stop-color="${c}"/><stop offset=".25" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`; } out += `<circle cx="${N(x)}" cy="${N(y)}" r="${N(r)}" fill="url(#${grads[c]})"${A(al)}/>`; },
       dot(x, y, r, al, c) { out += `<circle cx="${N(x)}" cy="${N(y)}" r="${N(r)}" fill="${c}"${A(al)}/>`; }, ring(x, y, r, w, al, c) { out += `<circle cx="${N(x)}" cy="${N(y)}" r="${N(r)}" ${ln(c, w)}${A(al)}/>`; },
       line(p, w, al, c, shut) { if (al > .01) out += `<path d="${P(p)}${shut ? 'Z' : ''}" ${ln(c, w)}${A(al)}/>`; }, fill(p, al, c) { out += `<path d="${P(p)}Z" fill="${c}"${A(al)}/>`; }, rect(x, y, w, h, al, c) { out += `<path d="M${N(x)} ${N(y)}h${N(w)}v${N(h)}h${N(-w)}Z" fill="${c}"${A(al)}/>`; },
+      shape(d, x, y, z, ang, al, c, w, sx, sy) { if (al > .01 && z > 0) out += `<path transform="translate(${N(x)} ${N(y)}) rotate(${N(G.deg(ang))}) scale(${(z * sx).toFixed(3)} ${(z * sy).toFixed(3)})" d="${d}" ${w ? ln(c, w) : `fill="${c}" fill-rule="evenodd"`}${A(min(1, al))}/>`; },
       glyph(d, x, y, z, ang, w, al, c) { out += `<path transform="translate(${N(x)} ${N(y)}) rotate(${N(G.deg(ang))}) scale(${(+z).toFixed(3)})" d="${d}" ${ln(c, w / z)}${A(al)}/>`; },
     }, q, STILL); return q.flip ? `<g transform="matrix(${q.flip})">${out}</g>` : out;
   };
   for (const o of S.doc.objs) {
-    if (o.hide) continue; const g = geo(o), d = G.svgPath(g.cs), tr = `transform="translate(${N(o.x)} ${N(o.y)}) rotate(${N(o.r)})"`, b = g.b, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, h = b.y1 - b.y0, f = o.fill, i = ++id; let fill = f.a, pic = '';
+    if (o.hide || o.ref) continue; const g = geo(o), d = G.svgPath(g.cs), tr = `transform="translate(${N(o.x)} ${N(o.y)}) rotate(${N(o.r)})"`, b = g.b, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, h = b.y1 - b.y0, f = o.fill, i = ++id; let fill = f.a, pic = '';
     if (f.t === 'none' || (o.k === 'line' && !o.closed)) fill = 'none';
     else if (f.t === 'linear') { const a = rad(f.ang), l = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2; defs += `<linearGradient id="f${i}" gradientUnits="userSpaceOnUse" x1="${N(cx - Math.cos(a) * l)}" y1="${N(cy - Math.sin(a) * l)}" x2="${N(cx + Math.cos(a) * l)}" y2="${N(cy + Math.sin(a) * l)}"><stop stop-color="${f.a}"/><stop offset="1" stop-color="${f.b}"/></linearGradient>`; fill = `url(#f${i})`; }
     else if (f.t === 'radial') { defs += `<radialGradient id="f${i}" gradientUnits="userSpaceOnUse" cx="${N(cx)}" cy="${N(cy)}" r="${N(Math.max(w, h) / 2)}"><stop stop-color="${f.a}"/><stop offset="1" stop-color="${f.b}"/></radialGradient>`; fill = `url(#f${i})`; }
@@ -139,10 +143,10 @@ export function toSVG({ bg, box }) {
 }
 // The area one object covers, including glow. The second one is how far its particles can fly.
 export function ink(o) { const b = worldBox(o), m = (o.stroke.on ? o.stroke.w / 2 : 0) + 2 + Math.max(o.glow.on ? o.glow.size * 1.7 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur * 1.7 : 0); return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
-export function reach(o) { const b = worldBox(o), p = o.parts, w = b.x1 - b.x0, h = b.y1 - b.y0, far = ['orbit', 'vortex'].includes(p.form) || ['occult', 'void'].includes(p.kind) ? Math.hypot(w, h) * .45 - Math.min(w, h) / 2 : 0, m = Math.max(0, far) + p.spread * 1.35 + p.size * 4; return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
+export function reach(o) { const b = worldBox(o), w = b.x1 - b.x0, h = b.y1 - b.y0, m = Math.max(...[o.parts, ...mixed(o.parts)].map(p => (['orbit', 'vortex'].includes(p.form) || ['occult', 'void', 'magic'].includes(p.kind) ? Math.max(0, Math.hypot(w, h) * .45 - Math.min(w, h) / 2) : 0) + p.spread * 1.35 + p.size * 4)); return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
 export function inkBox() { // everything, including glow
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const o of S.doc.objs) { if (o.hide) continue; const b = G.bounds(G.xf(geo(o).cs, mat(o))), m = (o.stroke.on ? o.stroke.w / 2 : 0) + Math.max(o.glow.on ? o.glow.size * 1.2 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur : 0, o.parts.on ? b.x0 - reach(o).x0 - o.parts.size * 3 : 0); x0 = Math.min(x0, b.x0 - m); y0 = Math.min(y0, b.y0 - m); x1 = Math.max(x1, b.x1 + m); y1 = Math.max(y1, b.y1 + m); }
+  for (const o of S.doc.objs) { if (o.hide || o.ref) continue; const b = G.bounds(G.xf(geo(o).cs, mat(o))), m = (o.stroke.on ? o.stroke.w / 2 : 0) + Math.max(o.glow.on ? o.glow.size * 1.2 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur : 0, o.parts.on ? b.x0 - reach(o).x0 - o.parts.size * 3 : 0); x0 = Math.min(x0, b.x0 - m); y0 = Math.min(y0, b.y0 - m); x1 = Math.max(x1, b.x1 + m); y1 = Math.max(y1, b.y1 + m); }
   return x0 === Infinity ? { x: 0, y: 0, w: S.doc.w, h: S.doc.h } : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 // A copy of an object with its final outline worked out, so a worker can draw it without fonts or the shape solver.
