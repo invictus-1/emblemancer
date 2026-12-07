@@ -260,13 +260,17 @@ export function tidy(cs, winding = true) {
   const out = r ? fromPK(p) : null; p.delete();
   return out ? (s === 1 ? out : scale(out, 1 / s)) : cs;
 }
-export function bool(a, b, op) { // op: union | cut | overlap | punch. Returns null only if the solver gives up.
+const area = c => { let s = 0; for (let i = 0, n = c.n.length; i < n; i++) { const q = seg(c, i), m = at(q, .5); s += q[0] * m[1] - m[0] * q[1] + m[0] * q[7] - q[6] * m[1]; } return s; };
+// Many overlapping pieces, all turned the same way round, count as one solid. The solver then needs one step, not one per piece.
+export const heap = list => list.map(c => area(c) < 0 ? { c: true, n: c.n.map(n => [n[0], n[1], n[4], n[5], n[2], n[3]]).reverse() } : c);
+export function bool(a, b, op, piled) { // piled: b came from heap(). op: union | cut | overlap | punch. Returns null only if the solver gives up.
   if (!b.length) return op === 'overlap' ? [] : a;
   if (!a.length) return op === 'union' || op === 'punch' ? b : [];
+  const A = bounds(a), B = bounds(b); if (A.x1 < B.x0 || B.x1 < A.x0 || A.y1 < B.y0 || B.y1 < A.y0) return op === 'overlap' ? [] : op === 'cut' ? a : a.concat(b); // nowhere near each other
   if (op === 'punch') { const x = bool(a, b, 'cut'), y = bool(b, a, 'cut'); return x && y ? x.concat(y) : null; } // clean separate outlines
   const s = sized([a, b]), O = PK.PathOp, OP = { union: O.UNION, cut: O.DIFFERENCE, overlap: O.INTERSECT }[op];
   for (const j of [0, .0137, -.0311, .071]) { // a tiny nudge if the exact case confuses the solver
-    const p = toPK(s === 1 ? a : scale(a, s)), q = toPK(xf(b, [s, 0, 0, s, j, j * .73])); let r = null;
+    const p = toPK(s === 1 ? a : scale(a, s)), q = toPK(xf(b, [s, 0, 0, s, j, j * .73]), piled); let r = null;
     try { r = p.op(q, OP); } catch { r = null; }
     const out = r ? fromPK(p) : null; p.delete(); q.delete();
     if (out) return s === 1 ? out : scale(out, 1 / s);
@@ -279,14 +283,13 @@ export const overlap = (a, b) => bool(a, b, 'overlap') || a;
 
 // Turn a line into a solid shape. Round caps/joins are added as real circles so node counts stay small.
 export function outline(cs, w, cap = 'round', join = 'round') {
-  let out = [];
+  const list = [];
   for (const c of cs) {
-    if (c.n.length < 2) continue;
+    if (c.n.length < 2) continue; const dots = [];
     const p = toPK([c]), CAP = PK.StrokeCap, J = PK.StrokeJoin;
-    const ok = p.stroke({ width: w, cap: cap === 'square' ? CAP.SQUARE : CAP.BUTT, join: join === 'miter' ? J.MITER : J.BEVEL, miter_limit: 8 });
-    let body = [];
-    if (ok) { p.setFillType(PK.FillType.WINDING); p.simplify(); body = fromPK(p); }
-    p.delete();
+    let body = [], ok = false; try { ok = p.stroke({ width: w, cap: cap === 'square' ? CAP.SQUARE : CAP.BUTT, join: join === 'miter' ? J.MITER : J.BEVEL, miter_limit: 8 });
+      if (ok) { p.setFillType(PK.FillType.WINDING); p.simplify(); body = fromPK(p); }
+    } catch { body = []; } finally { p.delete(); }
     c.n.forEach((n, i) => {
       const end = !c.c && (i === 0 || i === c.n.length - 1);
       if (end ? cap !== 'round' : join !== 'round') return;
@@ -294,11 +297,13 @@ export function outline(cs, w, cap = 'round', join = 'round') {
         const a = [n[0] - n[2], n[1] - n[3]], b = [n[4] - n[0], n[5] - n[1]], la = Math.hypot(...a), lb = Math.hypot(...b);
         if (la > .01 && lb > .01 && (a[0] * b[0] + a[1] * b[1]) / la / lb > .995) return;
       }
-      body = union(body, [ellipse(n[0], n[1], w / 2)]);
+      dots.push(ellipse(n[0], n[1], w / 2));
     });
-    out = union(out, body);
+    if (dots.length) body = body.length ? bool(body, heap(dots), 'union', true) || dots.reduce((a, d) => union(a, [d]), body) : tidy(heap(dots), true);
+    list.push(body);
   }
-  return out;
+  while (list.length > 1) list.push(union(list.shift(), list.shift())); // small ones first, so long text stays quick
+  return list[0] || [];
 }
 export function fromSVG(d, evenodd) {
   const p = PK.FromSVGString(d); if (!p) return [];

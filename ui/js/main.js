@@ -3,46 +3,66 @@ import * as M from './model.js';
 import { S, on, emit, toast, commit } from './model.js';
 import * as G from './geom.js';
 import { loadFont, FONTS } from './shapes.js';
-import { drawPage, toSVG, inkBox, STILL, pictureLoaded } from './render.js';
+import { drawPage, toSVG, inkBox, STILL, pictureLoaded, bake } from './render.js';
 import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings } from './settings.js';
 import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw } from './stage.js';
-import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode } from './panels.js';
+import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror } from './panels.js';
 import { build } from './presets.js';
 
 const $ = s => document.querySelector(s), home = $('#home');
 
 // ---------- saving ----------
-let timer = 0, saving = Promise.resolve(), unsaved = false;
+let timer = 0, saving = Promise.resolve(), unsaved = false, failed = false, extras = null, again = false; const cards = {}; // newest gallery card of each drawing
 const label = t => { const s = $('#saved'); if (s) s.textContent = t; };
 on('changed', () => { unsaved = true; label('Saving…'); clearTimeout(timer); timer = setTimeout(save, 500); });
-function pagePic(size) {
-  const k = size / Math.max(S.doc.w, S.doc.h), c = document.createElement('canvas'); c.width = Math.max(1, S.doc.w * k); c.height = Math.max(1, S.doc.h * k); const x = c.getContext('2d'); x.scale(k, k); drawPage(x, k, STILL, { max: 400 }); return c.toDataURL('image/webp', .85);
+// Pictures are drawn and packed by a worker on another processor core, so a big export never freezes the app.
+let studio = null, jobs = new Map(), jobId = 0;
+function picture(b, size, { type, quality, back, max }) { // b: the part of the page to show
+  const k = size / Math.max(b.w, b.h), q = { id: ++jobId, x: b.x, y: b.y, k, w: Math.max(1, Math.round(b.w * k)), h: Math.max(1, Math.round(b.h * k)), t: STILL, type, quality, back, max, doc: { w: S.doc.w, h: S.doc.h, bg: S.doc.bg, objs: S.doc.objs.filter(o => !o.hide).map(bake), imgs: S.doc.imgs } };
+  const here = async () => { await Promise.all(q.doc.objs.map(o => o.fill.img && pictureLoaded(o.fill.img))); const c = new OffscreenCanvas(q.w, q.h), g = c.getContext('2d'); if (back) { g.fillStyle = back; g.fillRect(0, 0, q.w, q.h); } g.scale(k, k); g.translate(-b.x, -b.y); drawPage(g, k, STILL, { bg: false, objs: q.doc.objs, max }); return c.convertToBlob({ type, quality }); };
+  if (studio === false) return here();
+  if (!studio) { const w = studio = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), fail = () => { studio = false; const l = [...jobs.values()]; jobs.clear(); l.forEach(j => j.here().then(j.ok, j.no)); }; w.onerror = fail; w.onmessage = ({ data: m }) => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); if (m.blob) j.ok(m.blob); else j.no(new Error(m.err)); }; }
+  return new Promise((ok, no) => { jobs.set(q.id, { ok, no, here }); studio.postMessage({ draw: q }); });
 }
+const pageBox = () => ({ x: 0, y: 0, w: S.doc.w, h: S.doc.h }), asURL = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 export function save() {
   clearTimeout(timer); if (!unsaved || !S.doc) return saving; unsaved = false; const d = S.doc; d.t = Date.now();
-  const used = new Set(d.objs.map(o => o.fill.img).filter(Boolean)), body = JSON.stringify({ ...d, imgs: Object.fromEntries(Object.entries(d.imgs).filter(([k]) => used.has(k))) }), meta = JSON.stringify({ id: d.id, name: d.name, t: d.t, w: d.w, h: d.h, pic: pagePic(360) });
-  saving = saving.then(async () => { await kv.put('doc/' + d.id, body); await kv.put('meta/' + d.id, meta); if (!unsaved && S.doc === d) label('Saved'); if (d.live && S.doc === d) await writeExport(d.live).catch(() => { }); }).catch(e => { unsaved = true; label('Not saved'); toast('Saving did not work: ' + e.message); });
+  const used = new Set(d.objs.map(o => o.fill.img).filter(Boolean)), body = `{"objs":${M.packed()},${JSON.stringify({ ...d, objs: undefined, imgs: Object.fromEntries(Object.entries(d.imgs).filter(([k]) => used.has(k))) }).slice(1)}`;
+  cards[d.id] = { pic: '', ...cards[d.id], id: d.id, name: d.name, t: d.t, w: d.w, h: d.h }; extra();
+  saving = saving.then(async () => { await kv.put('doc/' + d.id, body); await putCard(d.id); failed = false; if (!unsaved && S.doc === d) label('Saved'); }).catch(e => { unsaved = true; label('Not saved'); if (!failed) toast('Saving did not work, so it will keep trying: ' + e.message); failed = true; clearTimeout(timer); timer = setTimeout(save, 2000); });
   return saving;
 }
-window.saveNow = async () => { await save(); await saving; };
-window.flushAndQuit = async () => { try { await save(); await saving; } finally { fetch('/api/quit', { method: 'POST' }); } };
+const putCard = async id => { if (cards[id]) await kv.put('meta/' + id, JSON.stringify(cards[id])); };
+// The gallery picture and the file that stays updated are slow to make, so they never hold up saving. Only the newest version matters.
+function extra() {
+  again = true; return extras ||= (async () => {
+    while (again) {
+      again = false; const d = S.doc; try { const pic = await picture(pageBox(), 360, { type: 'image/webp', quality: .85, back: d.bg, max: 400 }).then(asURL); if (cards[d.id]) { cards[d.id].pic = pic; await (saving = saving.then(() => putCard(d.id)).catch(() => { })); if (document.body.classList.contains('home') && !bin) gallery(); } } catch { /* the old picture stays */ }
+      if (d.live && S.doc === d && !again) await writeExport(d.live).catch(() => { });
+    }
+  })().finally(() => { extras = null; });
+}
+const pause = ms => new Promise(r => setTimeout(r, ms)), settled = ms => Promise.race([extras, pause(ms)]);
+async function saveAll() { document.activeElement?.blur?.(); for (let i = 0; i < 4 && (unsaved || !i); i++) { if (i) await pause(250); await save(); } return !unsaved; } // also keeps words that are still being typed
+window.saveNow = async () => { if (!await saveAll()) throw new Error('Your art could not be saved yet, so the app did not restart.'); await settled(2000); };
+window.flushAndQuit = async () => { try { await saveAll(); await settled(1500); } finally { fetch('/api/quit', { method: 'POST' }); } };
 addEventListener('pagehide', () => save()); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 // ---------- documents ----------
 const fresh = (w, ht, name) => ({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, w, h: ht, bg: '#0b0f0c', objs: [], imgs: {}, t: Date.now() });
-function show(d) { closePop(); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
+function show(d) { closePop(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
 function create(w, ht, name, f) { const d = fresh(w, ht, name); show(d); if (f) { const o = build(f); S.doc.objs.push(...o); commit(); refresh(); fitPage(); } else emit('changed'); sound('place'); }
 async function open(id) { const t = await kv.get('doc/' + id); if (!t) return toast('That art could not be found.'); show(JSON.parse(t)); label('Saved'); }
-async function goHome() { if (busy()) return; await save(); document.body.classList.add('home'); closePop(); gallery(); }
+async function goHome() { if (busy()) return; if (!await saveAll()) return toast('Your art is not saved yet, so it stays open. Try again in a moment.'); await settled(1500); if (busy() || unsaved) return; sessionStorage.removeItem('open'); document.body.classList.add('home'); closePop(); redraw(); gallery(); }
 
 // ---------- gallery ----------
 let bin = false;
 const when = t => { const d = new Date(t), n = new Date(), days = Math.round((new Date(n).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5), c = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return days === 0 ? `Today, ${c}` : days === 1 ? `Yesterday, ${c}` : d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }); };
 async function gallery() {
-  const all = (await kv.list('meta').catch(e => { toast('The gallery could not be read: ' + e.message); return []; })).sort((a, b) => b.t - a.t), list = all.filter(m => !!m.gone === bin), gone = all.filter(m => m.gone).length; if (!gone && bin) { bin = false; return gallery(); }
+  const all = (await kv.list('meta').catch(e => { toast('The gallery could not be read: ' + e.message); return []; })).sort((a, b) => b.t - a.t), list = all.filter(m => !!m.gone === bin), gone = all.filter(m => m.gone).length; for (const m of all) cards[m.id] = m; if (!gone && bin) { bin = false; return gallery(); }
   const put = m => kv.put('meta/' + m.id, JSON.stringify(m)).then(gallery);
   const card = m => h('div', { class: 'card', tabindex: '0', role: 'button', 'aria-label': 'Open ' + m.name, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget && !bin) open(m.id); }, onclick: e => { if (!e.target.closest('button') && !bin) open(m.id); } }, h('img', { src: m.pic, alt: '' }), h('div', { class: 't' }, m.name), h('div', { class: 'd' }, when(m.t)), h('div', { class: 'b' }, bin
-    ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
+    ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { delete cards[m.id]; kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
     : [btn('Export', null, async () => { await open(m.id); exportPop(); }), btn('Copy', null, async () => { const d = JSON.parse(await kv.get('doc/' + m.id)); d.id = fresh(1, 1, '').id; d.name = m.name + ' copy'; d.t = Date.now(); delete d.live; await kv.put('doc/' + d.id, JSON.stringify(d)); put({ ...m, id: d.id, name: d.name, t: d.t }); }), btn('Delete', null, () => { m.gone = Date.now(); put(m); toast('Moved to Deleted art. You can put it back.'); }, 'bad')]));
   const nb = (n, w, t, cls) => h('button', { class: cls || '', onclick: () => create(w, t, 'New ' + n.toLowerCase()) }, n, h('small', 0, `${w} × ${t}`));
   home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), btn('Settings and themes', 'gear', settingsPop)),
@@ -58,8 +78,8 @@ function render(x, size) { // x: {kind, size, clear, trim}
   if (x.kind === 'jpg' || !x.clear) { g.fillStyle = S.doc.bg || (x.kind === 'jpg' ? '#ffffff' : 'transparent'); if (S.doc.bg || x.kind === 'jpg') g.fillRect(0, 0, c.width, c.height); } g.scale(k, k); g.translate(-b.x, -b.y); drawPage(g, k, STILL, { bg: false, max: Math.max(1400, size) }); return c;
 }
 async function makeBlob(x) {
-  await Promise.all(S.doc.objs.filter(o => o.fill.img).map(o => pictureLoaded(o.fill.img))); if (x.kind === 'svg') return new Blob([toSVG({ bg: !x.clear, box: x.trim ? inkBox() : { x: 0, y: 0, w: S.doc.w, h: S.doc.h } })], { type: 'image/svg+xml' });
-  const c = render(x, x.size); return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('the picture is too big')), x.kind === 'jpg' ? 'image/jpeg' : 'image/png', .95));
+  if (x.kind === 'svg') return new Blob([toSVG({ bg: !x.clear, box: x.trim ? inkBox() : { x: 0, y: 0, w: S.doc.w, h: S.doc.h } })], { type: 'image/svg+xml' });
+  const jpg = x.kind === 'jpg'; return picture(x.trim ? inkBox() : pageBox(), x.size, { type: jpg ? 'image/jpeg' : 'image/png', quality: .95, back: jpg ? S.doc.bg || '#ffffff' : x.clear ? null : S.doc.bg, max: Math.max(1400, x.size) });
 }
 const writeExport = async x => saveFile(x.file, await makeBlob(x));
 function exportPop() {
@@ -70,7 +90,7 @@ function exportPop() {
       ...(o.kind === 'svg' ? [] : [h('h3', { style: 'margin:0' }, 'Size'), h('div', { class: 'grid g4' }, pick('size', 512, '512'), pick('size', 1024, '1024'), pick('size', 2048, '2048'), pick('size', 4096, '4096'))]), ...(o.kind === 'jpg' ? [] : [toggle('See-through background', o.clear, v => { o.clear = v; draw(); })]), toggle('Cut off empty space', o.trim, v => { o.trim = v; draw(); }), ...(NATIVE ? [toggle('Keep this file updated while I edit', keep, v => { keep = v; if (!v) { delete S.doc.live; emit('changed'); } })] : []),
       h('button', { class: 'main', style: 'min-height:48px', onclick: go }, icon('export'), `Export ${o.kind.toUpperCase()}`), btn('Copy picture', 'copy', async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': makeBlob({ ...o, kind: 'png' }) })]); done = 'Copied. You can paste it into another app.'; sound('save'); } catch { done = 'Copying did not work. Use Export instead.'; } draw(); }), ...(done ? [h('p', 0, done)] : []), ...(done && NATIVE && done[0] === 'S' ? [btn('Open the folder', 'open', () => showFolder(file()))] : []));
   };
-  const go = async () => { const x = { kind: o.kind, size: o.size, clear: o.clear, trim: o.trim, file: file() }; set.exp = { kind: o.kind, size: o.size, clear: o.clear, trim: o.trim }; keepSettings(); try { const where = await writeExport(x); done = `Saved as ${x.file} in ${where}`; sound('save'); if (keep && NATIVE) { S.doc.live = x; emit('changed'); } } catch (e) { done = 'Export did not work: ' + e.message; } draw(); };
+  const go = async () => { const d = S.doc, x = { kind: o.kind, size: o.size, clear: o.clear, trim: o.trim, file: file() }; set.exp = { kind: o.kind, size: o.size, clear: o.clear, trim: o.trim }; keepSettings(); try { const where = await writeExport(x); done = `Saved as ${x.file} in ${where}`; sound('save'); if (keep && NATIVE && S.doc === d) { d.live = x; emit('changed'); } } catch (e) { done = 'Export did not work: ' + e.message; } draw(); };
   openMid([h('h2', 0, 'Export'), h('p', { class: 'quiet' }, 'This is exactly how it will look. You can keep editing afterwards.'), h('div', { class: 'exp' }, pic, ctl)]); draw();
 }
 
@@ -118,17 +138,18 @@ const KEYS = { v: 'select', n: 'nodes', s: 'shape', l: 'line', e: 'eraser', t: '
 addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range', k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && /^[sopfrg+=-]$/.test(k)) e.preventDefault(); if (k === 'f5' || k === 'f3' || k === 'f7') e.preventDefault(); if (document.body.classList.contains('home')) { if (k === 'escape') closePop(); return; }
-  if (k === 'escape') { if (!$('#pop').hidden) return closePop(); document.activeElement?.blur(); if (S.tool !== 'select') setTool('select'); else M.select([]); return; } if (typing || busy() || !$('#pop').hidden) return;
+  if (k === 'escape') { if (busy()) return; if (!$('#pop').hidden) return closePop(); document.activeElement?.blur(); if (S.tool !== 'select') setTool('select'); else M.select([]); return; } if (typing || busy() || !$('#pop').hidden) return;
   if (ctrl) { const f = { z: e.shiftKey ? M.redo : M.undo, y: M.redo, c: M.copySel, x: () => { M.copySel(); M.remove(); }, d: M.duplicate, a: () => M.select(S.doc.objs.filter(o => !o.lock && !o.hide).map(o => o.id)), g: e.shiftKey ? M.ungroup : M.group, e: exportPop, s: () => { save(); toast('Saved. (It also saves by itself.)'); } }[k]; if (f) { e.preventDefault(); f(); } return; }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.tool === 'nodes' && S.nodeSel) dropSelNode(); else if (S.tool === 'pull' && S.pullSel >= 0) { const o = M.selected()[0]; o.pulls = o.pulls.filter((_, i) => i !== S.pullSel); S.pullSel = -1; M.touch(o); commit(); emit('ui'); } else if (S.sel.length) M.remove(); return; }
-  const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && S.sel.length) { e.preventDefault(); const m = e.shiftKey ? 10 : 1; M.selected().forEach(o => { o.x += a[0] * m; o.y += a[1] * m; }); commit(); return; }
-  if (k === '0') fitPage(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
+  const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && S.sel.length) { e.preventDefault(); const m = e.shiftKey ? 10 : 1; M.shift(() => M.selected().forEach(o => { o.x += a[0] * m; o.y += a[1] * m; })); return; }
+  if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
 });
 
 // ---------- go ----------
 (async () => {
   await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); await gallery(); document.body.dataset.ready = '1';
-  Object.keys(FONTS).forEach((k, i) => setTimeout(() => loadFont(k), 400 + i * 60)); // the rest load quietly afterwards
+  const last = sessionStorage.getItem('open'), n = +sessionStorage.getItem('back') || 0; if (last && n < 3) { sessionStorage.setItem('back', n + 1); await open(last); toast('Something went wrong, so the app started itself again. Your art is safe.'); setTimeout(() => sessionStorage.removeItem('back'), 20000); } // only after a crash
+  let fonts = false; const getFonts = () => { if (fonts || !(S.tool === 'text' || M.selected().some(o => o.k === 'text'))) return; fonts = true; const l = Object.keys(FONTS), next = () => { const k = l.shift(); if (k) loadFont(k).finally(() => requestIdleCallback(next, { timeout: 400 })); }; next(); }; on('tool', getFonts); on('sel', getFonts); // one by one, and only when he uses text
   window.__t = { S, M, G }; // for dev/test.js
 })();
 addEventListener('error', e => toast('Something went wrong: ' + e.message)); addEventListener('unhandledrejection', e => toast('Something went wrong: ' + (e.reason?.message || e.reason)));

@@ -150,6 +150,29 @@ fn handle(req: Request<Vec<u8>>, px: &EventLoopProxy<Msg>) -> Reply {
     match UI.get_file(path) { Some(f) => reply(200, kind, f.contents()), None => reply(404, "text/plain", &b""[..]) }
 }
 
+// If the page engine ever crashes, load the page again. The UI then reopens the drawing, which was saved half a second after the last change.
+#[cfg(windows)]
+fn watch(view: &wry::WebView) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    use wry::WebViewExtWindows;
+    let born = Instant::now();
+    let handler = ProcessFailedEventHandler::create(Box::new(move |page, args| {
+        let (Some(page), Some(args)) = (page, args) else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        unsafe {
+            args.ProcessFailedKind(&mut kind)?;
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { page.Reload()?; }
+        }
+        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+            if born.elapsed() > Duration::from_secs(20) { if let Ok(exe) = std::env::current_exe() { let _ = Command::new(exe).spawn(); } } // never restart over and over
+            std::process::exit(1);
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    unsafe { let _ = view.controller().CoreWebView2().and_then(|p| p.add_ProcessFailed(&handler, &mut token)); }
+}
+
 fn main() {
     if let Ok(exe) = std::env::current_exe() { // left over from the last update
         thread::spawn(move || for _ in 0..20 { let o = exe.with_extension("old"); if !o.exists() || fs::remove_file(o).is_ok() { break; } thread::sleep(Duration::from_millis(500)); });
@@ -171,6 +194,8 @@ fn main() {
         Ok(v) => v,
         Err(_) => { let _ = Command::new("cmd").args(["/c", "start", "https://go.microsoft.com/fwlink/p/?LinkId=2124703"]).spawn(); return; } // very old Windows: opens Microsoft's WebView2 installer
     };
+    #[cfg(windows)]
+    watch(&view);
     let mut closing: Option<Instant> = None;
     events.run(move |e, _, flow| {
         let _keep = (&window, &ctx);

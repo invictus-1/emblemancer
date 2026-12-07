@@ -1,6 +1,8 @@
 // Drawing objects to a canvas, and to SVG. Glows are cached as small pictures so they cost almost nothing to redraw.
-import { S, geo, mat, isLine, emit } from './model.js';
+// This file also runs inside worker.js, on another processor core.
+import { S, geo, mat, isLine, emit, worldBox } from './model.js';
 import * as G from './geom.js';
+import { emitParts, drawParts, dropSprites } from './parts.js';
 const { rad, lerp, TAU, clamp } = G;
 
 // ---------- patterns: one tile, 10 units wide. Used by both the canvas and SVG export ----------
@@ -23,11 +25,11 @@ function tile(f) {
   if (tiles.size > 60) tiles.clear(); tiles.set(key, c); return c;
 }
 const pics = new Map();
-export function picture(id) {
-  let i = pics.get(id); if (i) return i.ready ? i.img : null; const src = S.doc.imgs?.[id]; if (!src) return null;
-  i = { img: new Image(), ready: false }; i.img.onload = () => { i.ready = true; emit('draw'); }; i.img.src = src; pics.set(id, i); return null;
+function load(id) {
+  let i = pics.get(id); const src = S.doc.imgs?.[id]; if (i || !src) return i;
+  i = { img: null }; i.done = fetch(src).then(r => r.blob()).then(createImageBitmap).then(b => { i.img = b; emit('draw'); }).catch(() => { }); pics.set(id, i); return i;
 }
-export const pictureLoaded = id => new Promise(r => { picture(id); const i = pics.get(id); if (!i || i.ready) return r(); i.img.addEventListener('load', () => r()); i.img.addEventListener('error', () => r()); });
+export const picture = id => load(id)?.img || null, pictureLoaded = id => load(id)?.done;
 
 function paint(ctx, f, b) { // canvas fill style for a box
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, h = b.y1 - b.y0;
@@ -38,66 +40,48 @@ function paint(ctx, f, b) { // canvas fill style for a box
 }
 
 // ---------- glow & shadow sprites ----------
-const FX = new WeakMap();
+const FX = new WeakMap(); let shelf = [], room = 24e6; // at most 24 million pixels of glow, oldest thrown out first
+export function forget() { tiles.clear(); dropSprites(); shelf.forEach(q => { delete q.m[q.kind]; }); shelf = []; } // after the graphics card restarts
 function sprite(o, kind, zoom, max) {
   const g = geo(o), e = o[kind], blur = kind === 'glow' ? e.size : e.blur, line = o.stroke.on || isLine(o) ? o.stroke.w / 2 : 0, pad = blur * 1.6 + line + 2;
-  const w = g.b.x1 - g.b.x0 + pad * 2, h = g.b.y1 - g.b.y0 + pad * 2; let k = Math.pow(2, Math.ceil(Math.log2(zoom) * 2) / 2); k = Math.min(k, max / w, max / h, blur > 4 ? 60 / blur * Math.max(1, max / 1400) : 99); k = Math.max(k, .02);
-  const key = `${g.v}|${k.toFixed(3)}|${e.color}|${blur}|${e.power || 0}|${line}|${o.fill.t === 'none'}`, m = FX.get(o) || {}; if (m[kind]?.key === key) return m[kind];
+  const w = g.b.x1 - g.b.x0 + pad * 2, h = g.b.y1 - g.b.y0 + pad * 2; let k = Math.pow(2, Math.ceil(Math.log2(zoom) * 2) / 2); k = Math.min(k, max / w, max / h, blur > 4 ? 32 / blur * Math.max(1, max / 700) : 99); k = Math.max(k, .02);
+  const key = `${g.v}|${e.color}|${blur}|${e.power || 0}|${line}|${o.fill.t === 'none'}`, m = FX.get(o) || {}, old = m[kind]; if (old?.key === key && old.k > k * .72 && old.k < k * 3.2) { old.t = performance.now(); return old; }
   const c = new OffscreenCanvas(Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k))), x = c.getContext('2d'), off = c.width + 50;
   x.shadowColor = e.color; x.shadowBlur = blur * k; x.shadowOffsetX = off; x.setTransform(k, 0, 0, k, (pad - g.b.x0) * k - off, (pad - g.b.y0) * k); x.lineJoin = 'round'; x.lineCap = o.stroke.cap === 'flat' ? 'butt' : 'round'; x.lineWidth = line * 2;
   const pow = kind === 'glow' ? e.power / 100 * 3 : 1;
   for (let i = 0; i < pow; i++) { x.globalAlpha = Math.min(1, pow - i); if (o.fill.t !== 'none' && !(o.k === 'line' && !o.closed)) x.fill(g.path, 'evenodd'); if (line) x.stroke(g.path); }
-  m[kind] = { key, c, x: g.b.x0 - pad, y: g.b.y0 - pad, w: c.width / k, h: c.height / k }; FX.set(o, m); return m[kind];
+  shelf = shelf.filter(q => q.m[q.kind] === q.s && q.s !== old); let sum = shelf.reduce((n, q) => n + q.s.px, 0) + c.width * c.height; if (sum > room && max <= 1400) { shelf.sort((a, b) => a.s.t - b.s.t); while (sum > room && shelf.length) { const q = shelf.shift(); sum -= q.s.px; delete q.m[q.kind]; } }
+  m[kind] = { key, k, c, px: c.width * c.height, t: performance.now(), x: g.b.x0 - pad, y: g.b.y0 - pad, w: c.width / k, h: c.height / k }; shelf.push({ m, kind, s: m[kind] }); FX.set(o, m); return m[kind];
 }
 
-// ---------- particles: positions are a pure function of time, so nothing has to be simulated or stored ----------
-export const PARTICLES = { embers: 'Embers', sparks: 'Sparks', toxic: 'Toxic drips', fireflies: 'Fireflies', stars: 'Twinkle stars', bubbles: 'Bubbles', smoke: 'Smoke', snow: 'Snow' };
-const hash = (i, j) => { let h = Math.imul(i + 1, 374761393) + Math.imul(j + 7, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const SPOTS = new WeakMap();
-function spots(o) { // evenly spaced points along the outline
-  const g = geo(o); let s = SPOTS.get(g); if (s) return s; s = []; const L = g.polys.map(G.polyLen), T = L.reduce((a, b) => a + b, 0) || 1;
-  g.polys.forEach((P, pi) => { const n = Math.round(160 * L[pi] / T); for (let i = 0; i < n; i++) s.push(G.walk(P, 0, 0, L[pi] * i / n + .001)); });
-  if (!s.length) s.push([0, 0]); SPOTS.set(g, s); return s;
+// ---------- particles: turn an object's settings into a plain "spec" that parts.js (and the worker) can draw ----------
+const rnd = (i, j) => { const x = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return x - Math.floor(x); };
+function edgeSpots(g) { // evenly spaced points along the outline, each with the direction that points away from the shape
+  if (g.spots) return g.spots; const out = [], L = g.polys.map(G.polyLen), T = L.reduce((a, b) => a + b, 0) || 1, size = Math.max(g.b.x1 - g.b.x0, g.b.y1 - g.b.y0, 1);
+  g.polys.forEach((P, pi) => {
+    const n = Math.round(160 * L[pi] / T), at = i => G.walk(P, 0, 0, L[pi] * (P.c ? (i + n) % n : clamp(i, 0, n)) / n + .001), run = []; if (P.pts.length < 2) return; for (let i = 0; i < n; i++) { const p = at(i), a = at(i - 1), b = at(i + 1), l = G.dist(a, b) || 1; run.push([p[0], p[1], (b[1] - a[1]) / l, (a[0] - b[0]) / l, pi]); }
+    let vote = 0; for (let i = 0; i < 5 && run.length; i++) { const p = run[Math.floor((i + .5) * run.length / 5)], e = size * .004; vote += P.c && G.inside(g.polys, [p[0] + p[2] * e, p[1] + p[3] * e]) ? 1 : -1; } if (vote > 0) run.forEach(p => { p[2] = -p[2]; p[3] = -p[3]; }); else if (!P.c) run.forEach((p, i) => { if (i % 2) { p[2] = -p[2]; p[3] = -p[3]; } });
+    out.push(...run);
+  });
+  if (!out.length) out.push([0, 0, 0, -1, 0]); return g.spots = out;
 }
-export function particles(o, t) {
-  const p = o.parts, sp = spots(o), M = mat(o), out = [], v = p.speed / 50, D = p.spread;
-  for (let i = 0; i < p.count; i++) {
-    const life = lerp(1.6, 4, hash(i, 1)), q = t * v / life + hash(i, 2), cyc = Math.floor(q), a = q - cyc, R = k => hash(i + cyc * 977, k), P = G.ap(M, sp[Math.floor(R(3) * sp.length)]);
-    let [x, y] = P, s = p.size * lerp(.5, 1.2, R(4)), al = Math.sin(Math.PI * Math.min(1, a * 1.02)), k = 'dot', ang = 0;
-    switch (p.kind) {
-      case 'embers': x += Math.sin(a * 5 + R(5) * TAU) * D * .12 + (R(6) - .5) * D * .4 * a; y -= a * D * lerp(.5, 1.1, R(7)); s *= 1 - a * .8; break;
-      case 'sparks': { const dx = P[0] - o.x, dy = P[1] - o.y, b = Math.atan2(dy, dx) + (R(5) - .5) * 1.2, r = D * (1 - (1 - a) * (1 - a)) * lerp(.5, 1.1, R(6)); x += Math.cos(b) * r; y += Math.sin(b) * r; ang = b; k = 'streak'; s *= 1 - a * .7; al = 1 - a; break; }
-      case 'toxic': y += a * a * D * lerp(.6, 1.1, R(6)); k = 'drip'; s *= a < .25 ? a * 4 : 1; al = a > .85 ? (1 - a) / .15 : 1; break;
-      case 'fireflies': { const b = R(5) * TAU, w = a * 4 + R(6) * 9; x += Math.cos(b) * D * .4 + Math.sin(w) * D * .3; y += Math.sin(b) * D * .4 + Math.cos(w * 1.3) * D * .3; al *= .6 + .4 * Math.sin(a * 20 + i); k = 'soft'; s *= 1.6; break; }
-      case 'stars': { const b = R(5) * TAU, r = D * .5 * R(6); x += Math.cos(b) * r; y += Math.sin(b) * r; k = 'star'; s *= 1.8 * Math.sin(Math.PI * a); ang = a; break; }
-      case 'bubbles': x += Math.sin(a * 7 + R(5) * TAU) * D * .08; y -= a * D * lerp(.5, 1, R(6)); k = 'ring'; s *= .6 + a * .6; break;
-      case 'smoke': x += (R(5) - .5) * D * .5 * a; y -= a * D * .8; k = 'soft'; s *= 2.5 + a * 5; al *= .28; break;
-      case 'snow': x += Math.sin(a * 5 + R(5) * TAU) * D * .15 + (R(6) - .5) * D * .6; y += a * D - D * .25; break;
-    }
-    if (s > .05 && al > .01) out.push({ x, y, s, al: clamp(al, 0, 1), k, ang });
-  }
-  return out;
-}
-const softs = new Map();
-function soft(color) { let c = softs.get(color); if (c) return c; c = new OffscreenCanvas(64, 64); const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, color); g.addColorStop(.25, color + 'cc'); g.addColorStop(1, color + '00'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); if (softs.size > 40) softs.clear(); softs.set(color, c); return c; }
-const star4 = (x, y, s, a) => { let d = ''; for (let i = 0; i < 8; i++) { const r = i % 2 ? s * .22 : s, b = a + i * Math.PI / 4; d += `${i ? 'L' : 'M'}${(x + Math.cos(b) * r).toFixed(1)} ${(y + Math.sin(b) * r).toFixed(1)}`; } return d + 'Z'; };
-function drawParts(ctx, o, t) {
-  const c = o.parts.color; ctx.fillStyle = ctx.strokeStyle = c; const A = ctx.globalAlpha;
-  for (const p of particles(o, t)) {
-    ctx.globalAlpha = A * p.al;
-    if (p.k === 'soft') ctx.drawImage(soft(c), p.x - p.s, p.y - p.s, p.s * 2, p.s * 2);
-    else if (p.k === 'star') ctx.fill(new Path2D(star4(p.x, p.y, p.s, 0)));
-    else if (p.k === 'streak') { ctx.lineWidth = p.s * .45; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - Math.cos(p.ang) * p.s * 2.5, p.y - Math.sin(p.ang) * p.s * 2.5); ctx.stroke(); }
-    else if (p.k === 'drip') { ctx.beginPath(); ctx.arc(p.x, p.y, p.s * .55, 0, Math.PI); ctx.lineTo(p.x, p.y - p.s * 1.7); ctx.fill(); }
-    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.s * .5, 0, TAU); if (p.k === 'ring') { ctx.lineWidth = Math.max(.6, p.s * .14); ctx.stroke(); } else ctx.fill(); }
-  }
-  ctx.globalAlpha = A;
+export function spec(o) {
+  const p = o.parts, g = geo(o), M = mat(o), R = G.trs(0, 0, o.r), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, mid = [(g.b.x0 + g.b.x1) / 2, (g.b.y0 + g.b.y1) / 2], ray = (x, y) => { const l = Math.hypot(x - mid[0], y - mid[1]) || 1; return [x, y, (x - mid[0]) / l, (y - mid[1]) / l, 0]; };
+  const f = o.tw && o.tf ? o.tf : 0, fx = f & 1 ? -1 : 1, fy = f & 2 ? -1 : 1, T = [f & 1 ? 2 * o.tc[0] : 0, f & 2 ? 2 * o.tc[1] : 0]; // a mirrored twin shows its particles mirrored too
+  const to = l => l.map(s => { const q = G.ap(M, s), n = G.ap(R, [s[2], s[3]]); return [T[0] + q[0] * fx, T[1] + q[1] * fy, n[0] * fx, n[1] * fy, s[4]]; }); let from = p.from || 'edge', spots;
+  if (from === 'custom') { if (p.at?.length) spots = to(p.at.map(q => ray(q[0], q[1]))); else from = 'edge'; }
+  if (from === 'centre') spots = to([[mid[0], mid[1], 0, -1, 0]]);
+  else if (from === 'corners') { const all = [], sharp = []; for (const c of g.cs) c.n.forEach((n, i) => { const s = ray(n[0], n[1]), a = c.n[(i + c.n.length - 1) % c.n.length], z = c.n[(i + 1) % c.n.length], u = G.dist(n, [n[2], n[3]]) > .01 ? [n[2], n[3]] : G.dist(a, [a[4], a[5]]) > .01 ? [a[4], a[5]] : a, w = G.dist(n, [n[4], n[5]]) > .01 ? [n[4], n[5]] : G.dist(z, [z[2], z[3]]) > .01 ? [z[2], z[3]] : z; all.push(s); const t = Math.atan2(n[1] - u[1], n[0] - u[0]) - Math.atan2(w[1] - n[1], w[0] - n[0]); if (Math.cos(t) < .9) sharp.push(s); }); spots = to(sharp.length ? sharp : all); }
+  else if (from === 'inside') { if (!g.deep) { g.deep = []; for (let i = 0; i < 900 && g.deep.length < 110; i++) { const x = lerp(g.b.x0, g.b.x1, rnd(i, 1)), y = lerp(g.b.y0, g.b.y1, rnd(i, 2)); if (G.inside(g.polys, [x, y])) g.deep.push(ray(x, y)); } } spots = g.deep.length ? to(g.deep) : null; }
+  const edge = to(edgeSpots(g)); for (const s of edge) { b.x0 = Math.min(b.x0, s[0]); b.y0 = Math.min(b.y0, s[1]); b.x1 = Math.max(b.x1, s[0]); b.y1 = Math.max(b.y1, s[1]); }
+  const w = b.x1 - b.x0, h = b.y1 - b.y0; if (!spots) { const k = { top: s => s[1] < b.y0 + h * .3, bottom: s => s[1] > b.y1 - h * .3, left: s => s[0] < b.x0 + w * .3, right: s => s[0] > b.x1 - w * .3 }[from]; spots = k ? edge.filter(k) : edge; if (!spots.length) spots = edge; }
+  return { flip: f ? [fx, 0, 0, fy, T[0], T[1]] : null, kind: p.kind, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
 }
 
 // ---------- one object ----------
-export function drawObj(ctx, o, zoom, t, max = 1400) {
-  if (o.hide) return; const g = geo(o), open = o.k === 'line' && !o.closed, M = mat(o);
-  ctx.save(); ctx.globalAlpha = o.op / 100;
+export function drawObj(ctx, o, zoom, t, max = 1400, parts = true) {
+  if (o.hide) return; const g = geo(o), open = o.k === 'line' && !o.closed, M = mat(o), bits = parts && o.parts.on ? spec(o) : null;
+  ctx.save(); ctx.globalAlpha = o.op / 100; if (bits && o.parts.back) drawParts(ctx, bits, t, o.op / 100);
   for (const kind of ['shadow', 'glow']) {
     if (!o[kind].on) continue; const s = sprite(o, kind, zoom, max); ctx.save();
     if (kind === 'shadow') ctx.translate(Math.cos(rad(o.shadow.ang)) * o.shadow.dist, Math.sin(rad(o.shadow.ang)) * o.shadow.dist);
@@ -112,18 +96,27 @@ export function drawObj(ctx, o, zoom, t, max = 1400) {
     ctx.strokeStyle = o.stroke.color; ctx.lineWidth = o.stroke.w; ctx.lineJoin = 'round'; ctx.lineCap = o.stroke.cap === 'flat' ? 'butt' : 'round';
     if (o.stroke.dash) ctx.setLineDash([o.stroke.w * o.stroke.dash / 25 + .01, o.stroke.w * (1 + o.stroke.dash / 40)]); ctx.stroke(g.path);
   }
-  ctx.restore(); if (o.parts.on) drawParts(ctx, o, t); ctx.restore();
+  ctx.restore(); if (bits && !o.parts.back) drawParts(ctx, bits, t, o.op / 100); ctx.restore();
 }
 export const STILL = 7.3; // the moment used for pictures and when movement is off
 export function drawPage(ctx, zoom, t, { bg = true, objs = S.doc.objs, max = 1400 } = {}) {
   if (bg && S.doc.bg) { ctx.fillStyle = S.doc.bg; ctx.fillRect(0, 0, S.doc.w, S.doc.h); }
-  for (const o of objs) drawObj(ctx, o, zoom, t, max);
+  for (const o of objs) { try { drawObj(ctx, o, zoom, t, max); } catch (e) { console.error(e); } }
 }
 
 // ---------- SVG ----------
 const N = v => +(+v).toFixed(2);
 export function toSVG({ bg, box }) {
   let defs = '', body = '', id = 0; const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+  const grads = {}, bits = o => { // the same drawing commands as on screen, written down as SVG
+    let out = ''; const q = spec(o), P = p => { let d = ''; for (let k = 0; k < p.length; k += 2) d += `${k ? 'L' : 'M'}${N(p[k])} ${N(p[k + 1])}`; return d; }, A = a => a < .995 ? ` opacity="${N(a)}"` : '', ln = (c, w) => `fill="none" stroke="${c}" stroke-width="${N(w)}" stroke-linecap="round" stroke-linejoin="round"`;
+    emitParts({
+      soft(x, y, r, al, c) { if (!grads[c]) { grads[c] = 'p' + c.slice(1); defs += `<radialGradient id="p${c.slice(1)}"><stop stop-color="${c}"/><stop offset=".25" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`; } out += `<circle cx="${N(x)}" cy="${N(y)}" r="${N(r)}" fill="url(#${grads[c]})"${A(al)}/>`; },
+      dot(x, y, r, al, c) { out += `<circle cx="${N(x)}" cy="${N(y)}" r="${N(r)}" fill="${c}"${A(al)}/>`; }, ring(x, y, r, w, al, c) { out += `<circle cx="${N(x)}" cy="${N(y)}" r="${N(r)}" ${ln(c, w)}${A(al)}/>`; },
+      line(p, w, al, c, shut) { if (al > .01) out += `<path d="${P(p)}${shut ? 'Z' : ''}" ${ln(c, w)}${A(al)}/>`; }, fill(p, al, c) { out += `<path d="${P(p)}Z" fill="${c}"${A(al)}/>`; }, rect(x, y, w, h, al, c) { out += `<path d="M${N(x)} ${N(y)}h${N(w)}v${N(h)}h${N(-w)}Z" fill="${c}"${A(al)}/>`; },
+      glyph(d, x, y, z, ang, w, al, c) { out += `<path transform="translate(${N(x)} ${N(y)}) rotate(${N(G.deg(ang))}) scale(${(+z).toFixed(3)})" d="${d}" ${ln(c, w / z)}${A(al)}/>`; },
+    }, q, STILL); return q.flip ? `<g transform="matrix(${q.flip})">${out}</g>` : out;
+  };
   for (const o of S.doc.objs) {
     if (o.hide) continue; const g = geo(o), d = G.svgPath(g.cs), tr = `transform="translate(${N(o.x)} ${N(o.y)}) rotate(${N(o.r)})"`, b = g.b, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, h = b.y1 - b.y0, f = o.fill, i = ++id; let fill = f.a, pic = '';
     if (f.t === 'none' || (o.k === 'line' && !o.closed)) fill = 'none';
@@ -135,27 +128,22 @@ export function toSVG({ bg, box }) {
     const ghost = c => `<path ${tr} d="${d}" fill-rule="evenodd" fill="${fill === 'none' && !pic ? 'none' : c}"${s.on && s.w ? ` stroke="${c}" stroke-width="${N(s.w)}" stroke-linejoin="round" stroke-linecap="${s.cap === 'flat' ? 'butt' : 'round'}"` : ''}/>`;
     const blur = (n, v) => { const B = G.bounds(G.xf(g.cs, mat(o))), m = v * 2 + s.w + 4; defs += `<filter id="${n}" filterUnits="userSpaceOnUse" x="${N(B.x0 - m)}" y="${N(B.y0 - m)}" width="${N(B.x1 - B.x0 + m * 2)}" height="${N(B.y1 - B.y0 + m * 2)}"><feGaussianBlur stdDeviation="${N(v / 2)}"/></filter>`; };
     body += `<g id="${esc(o.id)}"${o.op < 100 ? ` opacity="${o.op / 100}"` : ''}>`;
+    if (o.parts.on && o.parts.back) body += bits(o);
     if (o.shadow.on) { blur('s' + i, o.shadow.blur); body += `<g transform="translate(${N(Math.cos(rad(o.shadow.ang)) * o.shadow.dist)} ${N(Math.sin(rad(o.shadow.ang)) * o.shadow.dist)})"><g filter="url(#s${i})">${ghost(o.shadow.color)}</g></g>`; }
     if (o.glow.on) { blur('g' + i, o.glow.size); const pw = o.glow.power / 100 * 3; for (let k = 0; k < pw; k++) body += `<g filter="url(#g${i})" opacity="${N(Math.min(1, pw - k))}">${ghost(o.glow.color)}</g>`; }
     body += pic ? `<g ${tr}>${pic}</g>` : ''; body += `<path ${tr} d="${d}" fill="${fill}" fill-rule="evenodd"${st}/>`;
-    if (o.parts.on) {
-      const c = o.parts.color; defs += `<radialGradient id="p${i}"><stop stop-color="${c}"/><stop offset=".25" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`;
-      for (const p of particles(o, STILL)) {
-        const a = `opacity="${N(p.al)}"`;
-        if (p.k === 'soft') body += `<circle cx="${N(p.x)}" cy="${N(p.y)}" r="${N(p.s)}" fill="url(#p${i})" ${a}/>`;
-        else if (p.k === 'star') body += `<path d="${star4(p.x, p.y, p.s, 0)}" fill="${c}" ${a}/>`;
-        else if (p.k === 'streak') body += `<path d="M${N(p.x)} ${N(p.y)}L${N(p.x - Math.cos(p.ang) * p.s * 2.5)} ${N(p.y - Math.sin(p.ang) * p.s * 2.5)}" stroke="${c}" stroke-width="${N(p.s * .45)}" stroke-linecap="round" ${a}/>`;
-        else if (p.k === 'drip') body += `<path d="M${N(p.x + p.s * .55)} ${N(p.y)}A${N(p.s * .55)} ${N(p.s * .55)} 0 0 1 ${N(p.x - p.s * .55)} ${N(p.y)}L${N(p.x)} ${N(p.y - p.s * 1.7)}Z" fill="${c}" ${a}/>`;
-        else body += `<circle cx="${N(p.x)}" cy="${N(p.y)}" r="${N(p.s * .5)}" ${p.k === 'ring' ? `fill="none" stroke="${c}" stroke-width="${N(Math.max(.6, p.s * .14))}"` : `fill="${c}"`} ${a}/>`;
-      }
-    }
+    if (o.parts.on && !o.parts.back) body += bits(o);
     body += '</g>';
   }
   const q = box; return `<svg xmlns="http://www.w3.org/2000/svg" width="${N(q.w)}" height="${N(q.h)}" viewBox="${N(q.x)} ${N(q.y)} ${N(q.w)} ${N(q.h)}"><defs>${defs}</defs>${bg && S.doc.bg ? `<rect x="${N(q.x)}" y="${N(q.y)}" width="${N(q.w)}" height="${N(q.h)}" fill="${S.doc.bg}"/>` : ''}${body}</svg>`;
 }
-// The area actually covered by the drawing, including glow.
-export function inkBox() {
+// The area one object covers, including glow. The second one is how far its particles can fly.
+export function ink(o) { const b = worldBox(o), m = (o.stroke.on ? o.stroke.w / 2 : 0) + 2 + Math.max(o.glow.on ? o.glow.size * 1.7 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur * 1.7 : 0); return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
+export function reach(o) { const b = worldBox(o), p = o.parts, w = b.x1 - b.x0, h = b.y1 - b.y0, far = ['orbit', 'vortex'].includes(p.form) || ['occult', 'void'].includes(p.kind) ? Math.hypot(w, h) * .45 - Math.min(w, h) / 2 : 0, m = Math.max(0, far) + p.spread * 1.35 + p.size * 4; return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
+export function inkBox() { // everything, including glow
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const o of S.doc.objs) { if (o.hide) continue; const b = G.bounds(G.xf(geo(o).cs, mat(o))), m = (o.stroke.on ? o.stroke.w / 2 : 0) + Math.max(o.glow.on ? o.glow.size * 1.2 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur : 0, o.parts.on ? o.parts.spread + o.parts.size : 0); x0 = Math.min(x0, b.x0 - m); y0 = Math.min(y0, b.y0 - m); x1 = Math.max(x1, b.x1 + m); y1 = Math.max(y1, b.y1 + m); }
+  for (const o of S.doc.objs) { if (o.hide) continue; const b = G.bounds(G.xf(geo(o).cs, mat(o))), m = (o.stroke.on ? o.stroke.w / 2 : 0) + Math.max(o.glow.on ? o.glow.size * 1.2 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur : 0, o.parts.on ? b.x0 - reach(o).x0 - o.parts.size * 3 : 0); x0 = Math.min(x0, b.x0 - m); y0 = Math.min(y0, b.y0 - m); x1 = Math.max(x1, b.x1 + m); y1 = Math.max(y1, b.y1 + m); }
   return x0 === Infinity ? { x: 0, y: 0, w: S.doc.w, h: S.doc.h } : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
+// A copy of an object with its final outline worked out, so a worker can draw it without fonts or the shape solver.
+export const bake = o => { const { pts, pulls, ...r } = o, open = o.k === 'line' && !o.closed; return { ...r, k: 'path', p: {}, cs: geo(o).cs, fill: open ? { ...o.fill, t: 'none' } : o.fill.t === 'img' && !o.fill.box ? { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] } : o.fill }; };

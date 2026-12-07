@@ -3,9 +3,11 @@ import * as M from './model.js';
 import { S, on, emit, selected, frame, touch, commit, geo, toast } from './model.js';
 import * as G from './geom.js';
 import { SHAPES, FONTS } from './shapes.js';
-import { PATTERNS, PARTICLES, drawObj, STILL } from './render.js';
+import { PATTERNS, drawObj, STILL, picture } from './render.js';
+import { KINDS, FORMS, FROM } from './parts.js';
+import * as Mir from './mirror.js';
 import { set, sound, keepSettings, THEMES, applyTheme, kv, NATIVE } from './settings.js';
-import { setTool, fitPage, zoomBy, zoomTo, readTheme, busy, viewCentre } from './stage.js';
+import { setTool, fitPage, zoomBy, zoomTo, readTheme, busy, viewCentre, resizeStage } from './stage.js';
 import { PRESETS, build } from './presets.js';
 
 // ---------- tiny DOM helper ----------
@@ -21,8 +23,11 @@ const ICON = {
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', flip: 'M12 3v18M9 7L3 17h6zM15 7l6 10h-6z', flipv: 'M3 12h18M7 9L17 3v6zM7 15l10 6v-6z', mirror: 'M12 3v18M4 8h5v8H4zM15 8h5v8h-5z', centre: 'M12 3v5M12 16v5M3 12h5M16 12h5M10 10h4v4h-4z', group: 'M4 4h10v10H4zM10 10h10v10H10z', ring: 'M12 3a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 14a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 14a2 2 0 1 0 0 4a2 2 0 1 0 0-4', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', noeye: 'M3 3l18 18M5 8c-2 2-3 4-3 4s4 7 10 7c2 0 3-.5 4.500-1M10 5c6-.8 12 7 12 7l-2.500 3', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.500-2', apart: 'M4 4h7v7H4zM15 15h6v6h-6zM15 4l5 5M4 20l5-5', open: 'M3 6h6l2 2h10v11H3z', pick: 'M4 20l1-4L15 6l3 3L8 19zM14 4l6 6', x: 'M6 6l12 12M18 6L6 18', save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 14h8v6H8z',
 };
 export const icon = n => { const d = document.createElement('span'); d.style.display = 'contents'; d.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="${ICON[n]}"/></svg>`; return d; };
+// Tool icons come apart into their separate strokes, so each tool can play its own little animation. CSS does the moving; the tool is already active.
+const railIcon = n => { const d = document.createElement('span'); d.style.display = 'contents'; d.innerHTML = `<svg class="i" viewBox="0 0 24 24">${ICON[n].match(/M[^M]*/g).map((p, i) => `<path class="p${i}" d="${p}"/>`).join('')}</svg>`; return d; };
+const play = (b, k) => { if (!b || !set.motion) return; b.classList.remove(...[...b.classList].filter(c => c.startsWith('go-'))); void b.offsetWidth; b.classList.add(`go-${k}`, Math.random() < .5 ? 'go-a' : 'go-b'); };
 export const btn = (label, ic, f, cls = '', title) => h('button', { class: cls, onclick: f, title: title || null, 'aria-label': label || title || ic }, ic && icon(ic), label);
-const changed = o => { (Array.isArray(o) ? o : [o]).forEach(touch); emit('draw'); emit('num'); };
+const changed = o => { (Array.isArray(o) ? o : [o]).forEach(touch); emit('live'); emit('draw'); emit('num'); };
 
 // ---------- controls ----------
 const fmt = v => Math.round(v * 100) / 100;
@@ -46,24 +51,29 @@ function colors(cur, f, done = commit) {
 }
 
 // ---------- top bar & rail ----------
-const TOOLS = [['select', 'Select', 'V'], ['nodes', 'Nodes', 'N'], ['shape', 'Shapes', 'S'], ['line', 'Line', 'L'], ['eraser', 'Eraser', 'E'], ['text', 'Text', 'T'], ['paint', 'Paint', 'P'], ['connect', 'Connect', 'C'], ['pull', 'Pull', 'U']];
+const TOOLS = [['select', 'Select', 'V'], ['nodes', 'Nodes', 'N'], ['shape', 'Shapes', 'S'], ['line', 'Line', 'L'], ['eraser', 'Eraser', 'E'], ['text', 'Text', 'T'], ['paint', 'Paint', 'P'], ['connect', 'Connect', 'C'], ['pull', 'Pull', 'U'], ['spawn', 'Particle spots']];
 const HINT = {
-  select: 'Click a shape to pick it. Drag the arrows to change its size. Drag the round handle to turn it.', nodes: 'Drag a dot to bend the shape. Click on the edge to add a new dot.', shape: 'Click on the page to place the shape, or drag to choose its size.',
-  line: 'Drag to draw a line. Then drag its dots, or press + to add more dots.', eraser: 'Drag over a shape to erase that part of it.', text: 'Click on the page to add text.', paint: 'Choose a paint on the right. Then click shapes to paint them.',
-  connect: 'Grab the edge of a shape. Drag it to the edge of another shape. It will fit itself on.', pull: 'Drag outwards from an edge to grow a spike. Drag inwards to cut a notch.',
+  select: 'Click a shape to pick it. Drag the arrows to change its size. Drag the round handle to turn it. Hold Space to grow both sides.', nodes: 'Drag a dot to bend the shape. Click on the edge to add a new dot. Hold Ctrl for tidy angles.', shape: 'Click on the page to place the shape, or drag to choose its size.',
+  line: 'Drag to draw a line. Then drag its dots, or press + to add more dots. Hold Ctrl to keep it straight and even.', eraser: 'Drag over a shape to erase that part of it.', text: 'Click on the page to add text.', paint: 'Choose a paint on the right. Then click shapes to paint them.',
+  connect: 'Grab the edge of a shape. Drag it to the edge of another shape. It will fit itself on.', pull: 'Drag outwards from an edge to grow a spike. Drag inwards to cut a notch. Hold Ctrl to keep it straight and even.', spawn: 'Click to add a spot where particles come out. Drag a spot to move it. Click a spot to remove it.',
 };
+const RAIL = {};
 function rail() {
-  $('#rail').replaceChildren(...TOOLS.map(([k, n, key]) => h('button', { class: S.tool === k ? 'on' : '', title: `${n} (${key})`, onclick: e => { if (busy()) return; if (k === 'shape') shapePop(e.currentTarget, s => { S.shape = s; setTool('shape'); }); else { closePop(); setTool(k); } sound('tick'); } }, icon(k), n)), h('hr'), h('button', { title: 'Ready-made emblems and your saved pieces', onclick: e => stuffPop(e.currentTarget) }, icon('stuff'), 'Emblems'));
-  if (S.tool === 'paint') S.tab = 'paint';
+  $('#rail').replaceChildren(...TOOLS.filter(t => t[2]).map(([k, n, key]) => RAIL[k] = h('button', { title: `${n} (${key})`, onclick: e => { if (busy()) return; if (k === 'shape') { shapePop(e.currentTarget, s => { S.shape = s; setTool('shape'); }); play(RAIL[k], k); } else { closePop(); if (S.tool === k) play(RAIL[k], k); setTool(k); } sound('tick'); } }, railIcon(k), n)), h('hr'), h('button', { title: 'Ready-made emblems and your saved pieces', onclick: e => { play(e.currentTarget, 'stuff'); stuffPop(e.currentTarget); } }, railIcon('stuff'), 'Emblems')); railOn = S.tool; mark();
 }
+let railOn = ''; const mark = () => { for (const k in RAIL) RAIL[k].classList.toggle('on', S.tool === k); if (railOn !== S.tool) { railOn = S.tool; play(RAIL[S.tool], S.tool); } if (S.tool === 'paint') S.tab = 'paint'; };
 let undoB, redoB;
 export function topBar(acts) {
   const name = h('input', { value: S.doc.name, 'aria-label': 'Name of this art', spellcheck: 'false' }); name.value = S.doc.name; name.addEventListener('change', () => { S.doc.name = name.value.trim() || 'Untitled'; name.value = S.doc.name; emit('changed'); });
   $('#top').replaceChildren(btn('Gallery', 'home', acts.home), name, h('span', { id: 'saved' }, 'Saved'), undoB = btn('Undo', 'undo', M.undo, '', 'Undo (Ctrl+Z)'), redoB = btn('Redo', 'redo', M.redo, '', 'Redo (Ctrl+Y)'), h('span', { class: 'gap' }),
+    mirB = h('button', { title: 'Everything you do also happens on the other side (M)', onclick: e => mirrorPop(e.currentTarget) }, icon('mirror'), h('span', { class: 'lb' }, 'Mirror')),
     h('button', { class: S.magnet ? 'on' : '', title: 'Shapes line up with each other while you drag', onclick: e => { S.magnet = !S.magnet; e.currentTarget.classList.toggle('on', S.magnet); sound('tick'); } }, icon('magnet'), h('span', { class: 'lb' }, 'Magnet')),
     btn('', 'minus', () => zoomBy(1 / 1.25), '', 'Zoom out'), h('button', { id: 'zoomv', title: 'Back to real size', onclick: () => zoomTo(1) }), btn('', 'plus', () => zoomBy(1.25), '', 'Zoom in'), btn('Fit', 'fit', fitPage, '', 'Show the whole page (0)'), btn('', 'help', helpPop, '', 'Help'), btn('', 'gear', settingsPop, '', 'Settings and themes'), btn('Export', 'export', acts.export, 'main', 'Make a JPG, PNG or SVG (Ctrl+E)'));
-  hist(); zoomText();
+  hist(); zoomText(); mirrorMark();
 }
+let mirB = null; const mirrorMark = () => { mirB?.classList.toggle('on', !!Mir.mode()); if (mirB) mirB.lastChild.textContent = { 0: 'Mirror', 1: 'Mirror ↔', 2: 'Mirror ↕', 3: 'Mirror ✥' }[Mir.mode()]; };
+export const nextMirror = () => { Mir.setMode((Mir.mode() + 1) % 4); toast('Mirror: ' + Mir.MODES[Mir.mode()]); sound('tick'); };
+function mirrorPop(el) { openAt(el, [h('h3', 0, 'Mirror'), h('p', { class: 'quiet', style: 'margin-bottom:10px' }, 'Everything you do also happens on the other side of the line.'), h('div', { class: 'grid g2' }, Object.entries(Mir.MODES).map(([k, n]) => { const l = +k & 1 ? 'M17 3V31' : '', m = +k & 2 ? 'M3 17H31' : '', d = [[0, 0], [1, 0], [0, 1], [1, 1]].filter(([x, y]) => (!x || +k & 1) && (!y || +k & 2)).map(([x, y]) => `M${x ? 21 : 13} ${y ? 21 : 13}H${x ? 29 : 5}L${x ? 21 : 13} ${y ? 29 : 5}Z`).join(''); const b = h('button', { class: 'stack' + (Mir.mode() === +k ? ' on' : ''), style: 'height:86px', onclick: () => { Mir.setMode(+k); closePop(); sound('snap'); } }); b.innerHTML = `<svg viewBox="0 0 34 34" width="40" height="40"><path d="${d}" fill="currentColor"/><path d="${l}${m}" stroke="currentColor" stroke-dasharray="3 2.5"/></svg><span>${n}</span>`; return b; }))], 300); }
 const hist = () => { if (undoB) { undoB.disabled = !M.canUndo(); redoB.disabled = !M.canRedo(); } }, zoomText = () => { const z = $('#zoomv'); if (z) z.textContent = Math.round(S.view.z * 100) + '%'; };
 
 // ---------- options bar (always the same place, just above the page) ----------
@@ -77,20 +87,21 @@ function opts() {
     if (ln) out.push(btn('Erase with this line', 'eraser', () => M.eraseWithLine(ln)));
   }
   if (T === 'eraser') { out.push(seg({ free: 'By hand', straight: 'Straight line' }, E.style, v => { E.style = v; }), slider('Size', E.w, { min: 1, max: 200, hard: 2000 }, v => { E.w = v; }, no), seg({ round: 'Round', flat: 'Flat' }, E.tip, v => { E.tip = v; })); out.push(s.length ? h('span', 0, 'Erasing only the selected shape') : h('span', { class: 'quiet' }, 'Erasing everything it touches')); if (s.length) out.push(btn('Erase everything', null, () => M.select([]))); }
-  if (T === 'connect') { const K = S.connect; out.push(toggle('Turn to fit', K.turn, v => { K.turn = v; }), toggle('Same size edges', K.size, v => { K.size = v; }), toggle('Mold to curves', K.mold, v => { K.mold = v; }), toggle('Fuse together', K.fuse, v => { K.fuse = v; }), slider('Gap', K.gap, { min: -50, max: 50 }, v => { K.gap = v; }, no)); }
+  if (T === 'connect') { const K = S.connect; out.push(toggle('Same shape only', K.same, v => { K.same = v; }), toggle('Turn to fit', K.turn, v => { K.turn = v; }), toggle('Same size edges', K.size, v => { K.size = v; }), toggle('Mold to curves', K.mold, v => { K.mold = v; }), toggle('Fuse together', K.fuse, v => { K.fuse = v; }), slider('Gap', K.gap, { min: -50, max: 50 }, v => { K.gap = v; }, no)); }
   if (T === 'pull') {
     const i = S.pullSel, u = one?.pulls?.[i], K = S.pull, up = p => { Object.assign(K, p); if (!one?.pulls?.[i]) return; one.pulls = one.pulls.map((v, j) => j === i ? { ...v, ...('kind' in p ? { kind: p.kind } : {}), ...('width' in p ? { w: p.width } : {}), ...('copies' in p ? { n: p.copies } : {}), ...('mirror' in p ? { m: p.mirror } : {}) } : v); changed(one); };
-    out.push(seg(M.PULLS, u ? u.kind : K.kind, k => { up({ kind: k }); commit(); }), slider('Width', u ? u.w : K.width, { min: 2, max: 400, hard: 4000 }, v => up({ width: v })), counter('Copies around', () => (one?.pulls?.[i] || { n: K.copies }).n || 1, k => { up({ copies: G.clamp(((one?.pulls?.[i] || { n: K.copies }).n || 1) + k, 1, 40) }); commit(); }, 'f row'), toggle('Both sides', u ? u.m : K.mirror, v => { up({ mirror: v }); commit(); }));
+    out.push(seg(M.PULLS, u ? u.kind : K.kind, k => { up({ kind: k }); commit(); }), slider('Width', u ? u.w : K.width, { min: 2, max: 400, hard: 4000 }, v => up({ width: v })), counter('Copies around', () => (one?.pulls?.[i] || { n: K.copies }).n || 1, k => { up({ copies: G.clamp(((one?.pulls?.[i] || { n: K.copies }).n || 1) + k, 1, 40) }); commit(); }, 'f row'), toggle('Both sides', u ? u.m : K.mirror, v => { up({ mirror: v ? Mir.mode() || 1 : 0 }); commit(); }));
     if (u) out.push(btn('Remove', 'trash', () => { one.pulls = one.pulls.filter((_, j) => j !== i); S.pullSel = -1; changed(one); commit(); ui(); }));
   }
   if (T === 'nodes') { const n = S.nodeSel, p = one && n && one.k === 'path' ? one.cs[n[0]]?.n[n[1]] : null; if (one) out.push(counter('Dots', () => M.nodeCount(one), k => { if (k > 0) M.addNode(one); else M.dropNode(one); S.nodeSel = null; changed(one); commit(); }, 'f row')); else out.push(h('span', { class: 'quiet' }, 'Click a shape first')); if (p) out.push(seg({ corner: 'Sharp corner', smooth: 'Smooth curve' }, M.isSmooth(p) ? 'smooth' : 'corner', v => { M.setCorner(one, n[0], n[1], v === 'corner'); changed(one); commit(); })); if (one && n && one.k !== 'text') out.push(btn('Remove dot', 'trash', dropSelNode)); }
+  if (T === 'spawn') { const n = one?.parts.at?.length || 0; out.push(h('span', { class: 'quiet' }, one ? n ? `${n} spot${n > 1 ? 's' : ''}` : 'Click on the page to add the first spot' : 'Click a shape first')); if (n) out.push(btn('Remove all', 'trash', () => { one.parts = { ...one.parts, at: [] }; emit('draw'); commit(); ui(); })); out.push(btn('Done', null, () => setTool('select'), 'main')); }
   if (T === 'paint') { out.push(btn('Copy paint from selected', 'pick', () => { if (!one) return toast('Select a shape first. Then its paint can be copied.'); takePaint(one); toast('Paint copied. Now click other shapes.'); })); }
   if (T === 'select') { if (s.length) out.push(...acts(s)); else out.push(h('span', { class: 'quiet' }, 'Nothing is selected')); }
   $('#opts').replaceChildren(...out.filter(Boolean));
 }
 export function dropSelNode() { const o = selected()[0], n = S.nodeSel; if (!o || !n) return false; if (o.k === 'line') { if (o.pts.length <= 2) return true; o.pts.splice(n[1], 1); } else { if (o.k !== 'path' || o.pulls?.length) M.toPath(o); const c = o.cs[n[0]]; if (c.n.length <= (c.c ? 3 : 2)) { if (o.cs.length < 2) return true; o.cs.splice(n[0], 1); } else c.n.splice(n[1], 1); } S.nodeSel = null; M.recentre(o); commit(); ui(); return true; }
-const takePaint = o => { for (const k of ['fill', 'stroke', 'glow', 'shadow', 'parts']) if (!(k === 'fill' && (o.fill.t === 'img' || o.fill.t === 'none'))) S.brush[k] = M.clone(o[k]); };
-const acts = s => [btn('Copy', 'copy', M.duplicate, '', 'Make another one (Ctrl+D)'), btn('Delete', 'trash', () => M.remove(), 'bad', 'Delete'), btn('Flip sideways', 'flip',() => M.flip(false), '', 'Flip left to right'), btn('Flip over', 'flipv',() => M.flip(true), '', 'Flip upside down'), btn('Mirror copy', 'mirror', M.mirrorCopy, '', 'Put a flipped copy on the other side of the page'), btn('Center', 'centre', M.centreOnPage, '', 'Move to the middle of the page'), s.length > 1 && (s[0].g && s.every(o => o.g === s[0].g) ? btn('Ungroup', 'group', M.ungroup) : btn('Group', 'group', M.group, '', 'Keep these together (Ctrl+G)'))].filter(Boolean);
+const takePaint = o => { for (const k of ['fill', 'stroke', 'glow', 'shadow', 'parts']) if (!(k === 'fill' && (o.fill.t === 'img' || o.fill.t === 'none'))) S.brush[k] = M.clone(o[k]); delete S.brush.parts.at; };
+const acts = s => [btn('Copy', 'copy', M.duplicate, '', 'Make another one (Ctrl+D)'), btn('Delete', 'trash', () => M.remove(), 'bad', 'Delete'), btn('Flip sideways', 'flip',() => M.flip(false), '', 'Flip left to right'), btn('Flip over', 'flipv',() => M.flip(true), '', 'Flip upside down'), btn('Mirror copy ↔', 'mirror', () => M.mirrorCopy(false), '', 'Put a flipped copy on the left or right side of the page'), btn('Mirror copy ↕', null, () => M.mirrorCopy(true), '', 'Put a flipped copy on the top or bottom of the page'), btn('Center', 'centre', M.centreOnPage, '', 'Move to the middle of the page'), s.length > 1 && (s[0].g && s.every(o => o.g === s[0].g) ? btn('Ungroup', 'group', M.ungroup) : btn('Group', 'group', M.group, '', 'Keep these together (Ctrl+G)'))].filter(Boolean);
 
 // ---------- side panel ----------
 S.tab = 'shape';
@@ -102,7 +113,7 @@ function props() {
   P.replaceChildren(tabs, ...body.flat(9).filter(Boolean)); P.scrollTop = keep;
 }
 function pagePanel() {
-  const d = S.doc, n = (l, k) => { const i = h('input', { type: 'number', min: '16', max: '8000', 'aria-label': 'Page ' + l }); i.value = d[k]; i.addEventListener('change', () => { const v = G.clamp(Math.round(+i.value) || d[k], 16, 8000), o = d[k]; d[k] = v; d.objs.forEach(q => { q[k === 'w' ? 'x' : 'y'] += (v - o) / 2; }); i.value = v; commit(); fitPage(); }); return h('label', { class: 'between' }, l, h('span', { class: 'num' }, i)); };
+  const d = S.doc, n = (l, k) => { const i = h('input', { type: 'number', min: '16', max: '8000', 'aria-label': 'Page ' + l }); i.value = d[k]; i.addEventListener('change', () => { const v = G.clamp(Math.round(+i.value) || d[k], 16, 8000), o = d[k]; d[k] = v; d.objs.forEach(q => { q[k === 'w' ? 'x' : 'y'] += (v - o) / 2; if (q.tc) q.tc = k === 'w' ? [q.tc[0] + (v - o) / 2, q.tc[1]] : [q.tc[0], q.tc[1] + (v - o) / 2]; }); i.value = v; commit(); fitPage(); }); return h('label', { class: 'between' }, l, h('span', { class: 'num' }, i)); };
   return [h('h3', 0, 'Page'), toggle('See-through page', !d.bg, v => { d.bg = v ? null : '#0b0f0c'; commit(); props(); }), d.bg && h('span', { class: 'quiet' }, 'Page color'), d.bg && colors(d.bg, c => { d.bg = c; emit('draw'); }), h('div', { class: 'sep' }), h('h3', 0, 'Page size'), n('Width', 'w'), n('Height', 'h')].filter(Boolean);
 }
 function shapePanel(o) {
@@ -128,7 +139,7 @@ function fusePanel(s) {
 function paintPanel(s) {
   const t = S.paintTab, B = S.brush, o = s[0], line = o && s.every(q => q.k === 'line' && !q.closed), out = [seg({ fill: 'Color', stroke: 'Outline', glow: 'Glow', shadow: 'Shadow', parts: 'Particles' }, t, v => { S.paintTab = v; props(); })]; out[0].style.fontSize = '.86em'; out[0].querySelectorAll('button').forEach(b => { b.style.padding = '0 4px'; });
   const cur = o ? (t === 'fill' && line ? { ...B.fill, t: 'solid', a: o.stroke.color } : o[t]) : B[t];
-  const up = p => { B[t] = { ...(t === 'fill' && o?.fill.t === 'img' ? B.fill : cur), ...p }; Object.assign(cur, p); for (const q of s) { if (t === 'fill' && q.k === 'line' && !q.closed) { if (p.a) q.stroke = { ...q.stroke, color: p.a }; } else q[t] = { ...q[t], ...p }; touch(q); } emit('draw'); layersSoon(); }, done = () => { commit(); };
+  const up = p => { B[t] = { ...(t === 'fill' && o?.fill.t === 'img' ? B.fill : cur), ...p }; Object.assign(cur, p); for (const q of s) { if (t === 'fill' && q.k === 'line' && !q.closed) { if (p.a) q.stroke = { ...q.stroke, color: p.a }; } else q[t] = { ...q[t], ...p }; if (t !== 'parts') touch(q); } delete B.parts.at; emit('live'); emit('draw'); layersSoon(); }, done = () => { commit(); };
   const now = p => { up(p); done(); props(); }, sl = (l, k, d) => slider(l, cur[k], d, v => up({ [k]: v }), done);
   if (t === 'fill') {
     if (!line) out.push(h('div', { class: 'grid g3' }, Object.entries({ solid: 'Solid', linear: 'Blend', radial: 'Round blend', pattern: 'Pattern', none: 'No color' }).map(([k, n]) => h('button', { class: cur.t === k ? 'on' : '', onclick: () => now({ t: k }) }, n))));
@@ -141,19 +152,28 @@ function paintPanel(s) {
   if (t === 'stroke') out.push(sl('Thickness', 'w', { min: 1, max: 100, hard: 2000 }), sl('Dashes', 'dash', { min: 0, max: 100, unit: '%' }));
   if (t === 'glow') out.push(sl('Glow size', 'size', { min: 2, max: 200, hard: 1000 }), sl('Strength', 'power', { min: 5, max: 100, unit: '%' }));
   if (t === 'shadow') out.push(sl('Distance', 'dist', { min: 0, max: 120, hard: 1000 }), sl('Softness', 'blur', { min: 0, max: 100, hard: 1000 }), sl('Direction', 'ang', { min: 0, max: 360, unit: '°' }));
-  if (t === 'parts') out.push(h('div', { class: 'grid g2' }, Object.entries(PARTICLES).map(([k, n]) => h('button', { class: cur.kind === k ? 'on' : '', onclick: () => now({ kind: k }) }, n))), sl('How many', 'count', { min: 1, max: 200 }), sl('Size', 'size', { min: 1, max: 60, hard: 400 }), sl('Distance', 'spread', { min: 10, max: 500, hard: 3000 }), sl('Speed', 'speed', { min: 5, max: 150 }));
+  if (t === 'parts') {
+    const K = cur.kind, grid = (o, k, f, c = 'g3') => h('div', { class: 'grid ' + c }, Object.entries(o).map(([v, n]) => h('button', { class: (cur[k] || Object.keys(o)[0]) === v ? 'on' : '', style: 'padding:0 4px', onclick: () => f(v) }, n)));
+    out.push(grid(KINDS, 'kind', v => now({ kind: v, ...START[v] })), btn('Go insane!', null, () => { now(madness()); sound('fuse'); }, 'main', 'Mixes everything at random. Press it as often as you like.'),
+      sl('How many', 'count', { min: 1, max: 200 }), sl('Size', 'size', { min: 1, max: 60, hard: 400 }), sl('Distance', 'spread', { min: 10, max: 500, hard: 3000 }), sl('Speed', 'speed', { min: 5, max: 150 }), slider('Stability', cur.stab ?? 70, { min: 0, max: 100, unit: '%' }, v => up({ stab: v }), done),
+      h('h3', 0, 'How they move'), grid(FORMS, 'form', v => now({ form: v }), 'g2')); if (K === 'wind' || cur.form === 'stream') out.push(slider('Direction', cur.dir || 0, { min: 0, max: 360, unit: '°' }, v => up({ dir: v }), done));
+    out.push(h('h3', 0, 'Where they come from'), grid(FROM, 'from', v => { if (v === 'custom' && s.length !== 1) return toast('Select one shape first. Then you can place spots on it.'); now({ from: v }); if (v === 'custom') setTool('spawn'); }), toggle('Behind the shape', cur.back, v => now({ back: v })), h('h3', 0, 'Color'), colors(cur.color, c => up({ color: c }), done), h('h3', 0, 'Second color'), colors(cur.color2 || cur.color, c => up({ color2: c }), done)); return out;
+  }
   out.push(colors(cur.color, c => up({ color: c }), done)); return out;
 }
+// Good starting values for each kind
+const START = Object.fromEntries(Object.keys(KINDS).map(k => [k, { size: 14, count: 45, stab: 70 }])); Object.assign(START.lightning, { stab: 45, count: 60, size: 16 }); Object.assign(START.pulse, { stab: 90, size: 12, count: 60 }); Object.assign(START.tentacles, { size: 26, count: 80 }); Object.assign(START.eyes, { size: 24, count: 50 }); Object.assign(START.ghosts, { size: 26, count: 40 }); Object.assign(START.occult, { size: 20, count: 50 }); Object.assign(START.flames, { size: 18, count: 110 }); Object.assign(START.code, { size: 22, count: 60 }); Object.assign(START.glitch, { stab: 40, count: 70 }); Object.assign(START.void, { count: 110 }); Object.assign(START.wind, { count: 60, size: 16 }); Object.assign(START.smoke, { count: 60 });
+const any = l => l[Math.floor(Math.random() * l.length)], madness = () => { const n = (a, b) => Math.round(G.lerp(a, b, Math.random())), k = any(Object.keys(KINDS)), hot = ['#36f06c', '#b5f51d', '#00ff41', '#6df2b0', '#35d4ff', '#7a3cff', '#c23bff', '#ff4fa3', '#ff4559', '#ff7a2f', '#ffc21a', '#ffffff']; return { kind: k, ...START[k], count: n(40, 160), size: Math.round(START[k].size * (.7 + Math.random())), spread: n(70, 280), speed: n(25, 120), stab: n(0, 80), form: any(Object.keys(FORMS)), from: any(Object.keys(FROM).filter(f => f !== 'custom')), dir: n(0, 360), back: Math.random() < .25, color: any(hot), color2: any(hot) }; };
 let nums = null, ringN = 6;
 function sizePanel(s) {
   const turn = d => { const f = frame(s); M.transform(M.snapshot(s), { pivot: f.c, d }); emit('draw'); emit('num'); }, dial = h('div', { class: 'dial', role: 'slider', 'aria-label': 'Angle', tabindex: '0' }), out = h('output');
   const aim = e => { const b = dial.getBoundingClientRect(), a = Math.round(G.deg(Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2)) + 90); turn(a - frame(s).r); };
-  dial.addEventListener('pointerdown', e => { dial.setPointerCapture(e.pointerId); aim(e); dial.onpointermove = aim; }); dial.addEventListener('pointerup', () => { dial.onpointermove = null; commit(); }); dial.addEventListener('keydown', e => { const k = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 15, ArrowDown: -15 }[e.key]; if (k) { turn(k); commit(); e.preventDefault(); e.stopPropagation(); } });
-  const inp = (label, get, put) => { const i = h('input', { type: 'number', 'aria-label': label }); i.addEventListener('change', () => { if (i.value !== '' && isFinite(+i.value)) { put(+i.value); commit(); } numbers(); }); return { el: h('label', { class: 'between' }, label, h('span', { class: 'num' }, i)), i, get }; };
+  let done = null; dial.addEventListener('pointerdown', e => { done = M.hook.solo(s); dial.setPointerCapture(e.pointerId); aim(e); dial.onpointermove = aim; }); dial.addEventListener('pointerup', () => { dial.onpointermove = null; done?.(); done = null; commit(); }); dial.addEventListener('keydown', e => { const k = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 15, ArrowDown: -15 }[e.key]; if (k) { M.shift(() => turn(k)); e.preventDefault(); e.stopPropagation(); } });
+  const inp = (label, get, put) => { const i = h('input', { type: 'number', 'aria-label': label }); i.addEventListener('change', () => { if (i.value !== '' && isFinite(+i.value)) M.shift(() => put(+i.value)); numbers(); }); return { el: h('label', { class: 'between' }, label, h('span', { class: 'num' }, i)), i, get }; };
   const re = (hx, hy) => v => { const f = frame(s), k = Math.max(1, v) / Math.max(.01, hx ? f.w : f.h), same = !f.sides; const sn = M.snapshot(s); M.resize(sn, f, 0, 0, hx || same ? k : 1, hy || same ? k : 1, false); emit('draw'); }, mv = i => v => { const f = frame(s), t = [0, 0]; t[i] = v - f.c[i]; M.transform(M.snapshot(s), { t }); emit('draw'); };
   const A = inp('Angle', f => f.r, v => turn(v - frame(s).r)), F = [A, inp('Width', f => f.w, re(1, 0)), inp('Height', f => f.h, re(0, 1)), inp('Left to right', f => f.c[0], mv(0)), inp('Top to bottom', f => f.c[1], mv(1))];
   nums = { F, dial, out, s }; numbers(); const rn = counter('Copies in a ring', () => ringN, k => { ringN = G.clamp(ringN + k, 2, 60); });
-  return [h('div', { class: 'angle' }, dial, out), h('div', { class: 'grid g3' }, [-45, -15, -1, 45, 15, 1].map(d => h('button', { onclick: () => { turn(d); commit(); sound('tick'); } }, (d > 0 ? '+' : '−') + Math.abs(d) + '°'))), btn('Back to 0°', 'undo', () => { turn(-frame(s).r); commit(); }), h('div', { class: 'sep' }), F.map(f => f.el), h('div', { class: 'sep' }), rn, btn('Make the ring', 'ring', () => M.ringCopies(ringN), '', 'Copies go around the middle of the page')];
+  return [h('div', { class: 'angle' }, dial, out), h('div', { class: 'grid g3' }, [-45, -15, -1, 45, 15, 1].map(d => h('button', { onclick: () => { M.shift(() => turn(d)); sound('tick'); } }, (d > 0 ? '+' : '−') + Math.abs(d) + '°'))), btn('Back to 0°', 'undo', () => M.shift(() => turn(-frame(s).r))), h('div', { class: 'sep' }), F.map(f => f.el), h('div', { class: 'sep' }), rn, btn('Make the ring', 'ring', () => M.ringCopies(ringN), '', 'Copies go around the middle of the page')];
 }
 function numbers() {
   const s = selected(), f = frame(s), r = $('#read'); r.textContent = f ? `Angle ${Math.round(G.normDeg(f.r) * 10) / 10}°   ·   ${Math.round(f.w)} × ${Math.round(f.h)}` : '';
@@ -161,20 +181,33 @@ function numbers() {
 }
 
 // ---------- layers ----------
-let lt = 0, dragId = null; const layersSoon = () => { if (!lt) lt = requestAnimationFrame(() => { lt = 0; layers(); }); };
+let dragId = null; const layersSoon = () => soon(3)();
 export function thumb(objs, size, pad = 3) {
-  const c = document.createElement('canvas'), k = Math.min(2, devicePixelRatio || 1) * size; c.width = c.height = k; c.style.width = c.style.height = size + 'px'; const x = c.getContext('2d'), b = objs.reduce((a, o) => { const q = M.worldBox(o), m = o.stroke.on ? o.stroke.w / 2 : 0; return [Math.min(a[0], q.x0 - m), Math.min(a[1], q.y0 - m), Math.max(a[2], q.x1 + m), Math.max(a[3], q.y1 + m)]; }, [1e9, 1e9, -1e9, -1e9]), z = (k - pad * 2) / Math.max(b[2] - b[0], b[3] - b[1], 1);
-  x.translate(k / 2, k / 2); x.scale(z, z); x.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); for (const o of objs) drawObj(x, objs.length > 1 ? o : { ...o, hide: false, glow: { on: false }, shadow: { on: false }, parts: { on: false } }, z, STILL, 300); return c;
+  const c = document.createElement('canvas'), k = Math.min(2, devicePixelRatio || 1) * size; c.width = c.height = k; c.style.width = c.style.height = size + 'px'; const x = c.getContext('2d', { willReadFrequently: true }), b = objs.reduce((a, o) => { const q = M.worldBox(o), m = o.stroke.on ? o.stroke.w / 2 : 0; return [Math.min(a[0], q.x0 - m), Math.min(a[1], q.y0 - m), Math.max(a[2], q.x1 + m), Math.max(a[3], q.y1 + m)]; }, [1e9, 1e9, -1e9, -1e9]), z = (k - pad * 2) / Math.max(b[2] - b[0], b[3] - b[1], 1);
+  x.translate(k / 2, k / 2); x.scale(z, z); x.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); for (const o of objs) drawObj(x, objs.length > 1 ? o : M.share({ ...o, hide: false, glow: { on: false }, shadow: { on: false }, parts: { on: false } }, o), z, STILL, 300); return c;
 }
+// Each row is kept and reused. Only rows whose shape, paint or name changed are made again, and their pictures a few at a time.
+const ROWS = new Map(); let todo = [], painting = 0, head = null, list = null;
+const look = o => `${geo(o).v}|${o.r}|${o.op}|${JSON.stringify(o.fill)}${o.fill.img && picture(o.fill.img) ? 1 : ''}|${o.stroke.on ? JSON.stringify(o.stroke) : ''}`;
+const picsSoon = () => { if (!painting) painting = requestAnimationFrame(() => { painting = 0; const end = performance.now() + 6; while (todo.length && performance.now() < end) { const r = todo.shift(); if (ROWS.get(r.o.id) !== r || !M.byId(r.o.id)) continue; const c = thumb([r.o], 32); r.pic.replaceWith(c); r.pic = c; } if (todo.length) picsSoon(); }); };
 function layers() {
-  const L = $('#layers'), old = L.querySelector('.llist')?.scrollTop || 0, s = new Set(S.sel), none = !S.sel.length;
-  const head = h('div', { class: 'lhead' }, h('h3', 0, 'Layers'), h('button', { disabled: none, onclick: () => M.order('up'), title: 'Move up one layer' }, icon('up'), 'Up'), h('button', { disabled: none, onclick: () => M.order('down'), title: 'Move down one layer' }, icon('down'), 'Down'));
-  const rows = S.doc.objs.slice().reverse().map(o => {
-    const nm = h('span', { title: 'Double-click to rename' }, M.nameOf(o)), r = h('div', { class: 'lay' + (s.has(o.id) ? ' on' : '') + (o.g ? ' grp' : ''), draggable: true, onclick: e => { if (e.target.closest('button,input')) return; if (e.ctrlKey || e.shiftKey) M.select([o.id], true); else M.select([o.id]); }, ondragstart: () => { dragId = o.id; }, ondragover: e => { e.preventDefault(); r.classList.add('over'); }, ondragleave: () => r.classList.remove('over'), ondrop: e => { e.preventDefault(); e.stopPropagation(); const a = S.doc.objs, q = M.byId(dragId); if (!q || q === o) return layers(); a.splice(a.indexOf(q), 1); a.splice(a.indexOf(o) + 1, 0, q); commit(); layers(); } }, thumb([o], 32), nm,
+  const L = $('#layers'), s = new Set(S.sel), none = !S.sel.length;
+  if (!list) { head = h('div', { class: 'lhead' }, h('h3', 0, 'Layers'), h('button', { onclick: () => M.order('up'), title: 'Move up one layer' }, icon('up'), 'Up'), h('button', { onclick: () => M.order('down'), title: 'Move down one layer' }, icon('down'), 'Down')); list = h('div', { class: 'llist' }); L.replaceChildren(head, list); }
+  head.querySelectorAll('button').forEach(b => { b.disabled = none; }); const els = S.doc.objs.slice().reverse().map(o => layerRow(o, s.has(o.id))); for (const k of ROWS.keys()) if (ROWS.size > S.doc.objs.length && !M.byId(k)) ROWS.delete(k);
+  if (!els.length) els.push(h('p', { class: 'quiet', style: 'padding:6px' }, 'Your shapes will be listed here.')); if (els.length !== list.children.length || els.some((e, i) => e !== list.children[i])) { const at = list.scrollTop; list.replaceChildren(...els); list.scrollTop = at; }
+  const key = [...s].join(), a = key !== shown && list.querySelector('.on'); if (a && (a.offsetTop - list.offsetTop < list.scrollTop || a.offsetTop - list.offsetTop > list.scrollTop + list.clientHeight - 40)) a.scrollIntoView({ block: 'nearest' }); shown = key;
+}
+let shown = '';
+function layerRow(o, on) {
+  const key = `${M.nameOf(o)}|${!!o.g}|${!!o.lock}|${!!o.hide}`, l = look(o); let r = ROWS.get(o.id);
+  if (!r || r.o !== o || r.key !== key) {
+    const nm = h('span', { title: 'Double-click to rename' }, M.nameOf(o)), pic = r?.look === l ? r.pic : h('canvas', { width: 1, height: 1 });
+    const el = h('div', { class: 'lay' + (o.g ? ' grp' : ''), draggable: true, onclick: e => { if (e.target.closest('button,input')) return; if (e.ctrlKey || e.shiftKey) M.select([o.id], true); else M.select([o.id]); }, ondragstart: () => { dragId = o.id; }, ondragover: e => { e.preventDefault(); el.classList.add('over'); }, ondragleave: () => el.classList.remove('over'), ondrop: e => { e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); const a = S.doc.objs, q = M.byId(dragId); if (!q || q === o) return; a.splice(a.indexOf(q), 1); a.splice(a.indexOf(o) + 1, 0, q); commit(); } }, pic, nm,
       h('button', { class: o.lock ? 'off' : '', title: o.lock ? 'Unlock' : 'Lock', 'aria-label': 'Lock', onclick: () => { o.lock = !o.lock; commit(); emit('sel'); } }, icon(o.lock ? 'lock' : 'unlock')), h('button', { class: o.hide ? 'off' : '', title: o.hide ? 'Show' : 'Hide', 'aria-label': 'Hide', onclick: () => { o.hide = !o.hide; commit(); emit('sel'); } }, icon(o.hide ? 'noeye' : 'eye')));
-    nm.addEventListener('dblclick', () => { const i = h('input', {}); i.value = M.nameOf(o); let done = false; const end = ok => { if (done) return; done = true; if (ok && i.value.trim()) { o.name = i.value.trim(); commit(); } layers(); }; i.addEventListener('blur', () => end(true)); i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); }); r.draggable = false; nm.replaceWith(i); i.focus(); i.select(); }); return r;
-  });
-  const list = h('div', { class: 'llist' }, rows.length ? rows : h('p', { class: 'quiet', style: 'padding:6px' }, 'Your shapes will be listed here.')); L.replaceChildren(head, list); list.scrollTop = old; const a = list.querySelector('.on'); if (a && (a.offsetTop - list.offsetTop < list.scrollTop || a.offsetTop - list.offsetTop > list.scrollTop + list.clientHeight - 40)) a.scrollIntoView({ block: 'nearest' });
+    nm.addEventListener('dblclick', () => { const i = h('input', {}); i.value = M.nameOf(o); let done = false; const end = ok => { if (done) return; done = true; if (ok && i.value.trim()) { o.name = i.value.trim(); commit(); } ROWS.delete(o.id); layers(); }; i.addEventListener('blur', () => end(true)); i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); }); el.draggable = false; nm.replaceWith(i); i.focus(); i.select(); });
+    r = { o, key, el, pic, look: r?.look === l ? l : '' }; ROWS.set(o.id, r);
+  }
+  if (r.look !== l) { r.look = l; if (!todo.includes(r)) todo.push(r); picsSoon(); } r.el.classList.toggle('on', on); return r.el;
 }
 
 // ---------- pictures for menus ----------
@@ -184,7 +217,7 @@ function patPic(k, f) { const c = document.createElement('canvas'); c.width = c.
 // ---------- pop-ups ----------
 const pop = $('#pop'); let opener = null, onClose = null;
 export function closePop() { if (pop.hidden) return; pop.hidden = true; pop.className = ''; pop.style.cssText = ''; opener = null; const f = onClose; onClose = null; f?.(); }
-function openAt(el, kids, w, left) { if (opener === el && !pop.hidden) return closePop(); closePop(); opener = el; const b = el.getBoundingClientRect(); pop.replaceChildren(...kids); pop.hidden = false; pop.style.width = w + 'px'; const ph = Math.min(pop.offsetHeight, innerHeight - 100), below = el.closest('#opts'); pop.style.left = G.clamp(left ? b.left - w - 10 : below ? b.left : b.right + 10, 8, innerWidth - w - 8) + 'px'; pop.style.top = G.clamp(below ? b.bottom + 6 : b.top - 20, 60, innerHeight - ph - 12) + 'px'; }
+function openAt(el, kids, w, left) { if (opener === el && !pop.hidden) return closePop(); closePop(); opener = el; const b = el.getBoundingClientRect(); pop.replaceChildren(...kids); pop.hidden = false; pop.style.width = w + 'px'; const ph = Math.min(pop.offsetHeight, innerHeight - 100), below = el.closest('#opts,#top'); pop.style.left = G.clamp(left ? b.left - w - 10 : below ? b.left : b.right + 10, 8, innerWidth - w - 8) + 'px'; pop.style.top = G.clamp(below ? b.bottom + 6 : b.top - 20, 60, innerHeight - ph - 12) + 'px'; }
 export function openMid(kids, close) { closePop(); pop.className = 'mid'; pop.replaceChildren(h('button', { class: 'x', onclick: closePop, 'aria-label': 'Close' }, icon('x'), 'Close'), ...kids); pop.hidden = false; onClose = close; }
 let tilesCache = null, tilesTheme = '';
 function shapePop(el, f, left) {
@@ -193,18 +226,18 @@ function shapePop(el, f, left) {
   openAt(el, Object.entries(cats).flatMap(([n, t]) => [h('h3', 0, n), h('div', { class: 'tiles' }, t)]), Math.min(590, innerWidth - 420), left);
 }
 function place(objs) { // put a ready-made thing in the middle of what he is looking at
-  const f = frame(objs), k = Math.min(S.doc.w, S.doc.h) / 1000, big = Math.max(f.w, f.h) * k > Math.min(S.doc.w, S.doc.h) * .95 ? .9 : 1, c = S.doc.objs.length ? viewCentre() : [S.doc.w / 2, S.doc.h / 2]; M.transform(M.snapshot(objs), { pivot: f.c, s: k * big, t: [c[0] - f.c[0], c[1] - f.c[1]] }); M.add(objs); setTool('select'); commit(); sound('place');
+  const f = frame(objs), k = Math.min(S.doc.w, S.doc.h) / 1000, big = Math.max(f.w, f.h) * k > Math.min(S.doc.w, S.doc.h) * .95 ? .9 : 1, c = S.doc.objs.length ? viewCentre() : [S.doc.w / 2, S.doc.h / 2]; M.transform(M.snapshot(objs), { pivot: f.c, s: k * big, t: [c[0] - f.c[0], c[1] - f.c[1]] }); M.add(objs); emit('born', objs); setTool('select'); commit(); sound('place');
 }
 async function stuffPop(el) {
   const mine = await kv.list('stamp').catch(() => []); mine.sort((a, b) => b.t - a.t);
   const my = mine.map(q => { const r = h('button', { onclick: () => { closePop(); Object.assign(S.doc.imgs, q.imgs); place(M.copies(q.objs)); } }, thumb(q.objs, 108, 6), q.name), x = h('button', { class: 'plain bad', style: 'min-height:26px;flex-direction:row', onclick: async () => { await kv.put('old/' + q.id, JSON.stringify(q)); await kv.del('stamp/' + q.id); closePop(); stuffPop(el); } }, 'Remove'); return h('div', { class: 'grid' }, r, x); });
   openAt(el, [h('h3', 0, 'My pieces'), h('button', { class: 'main', disabled: !S.sel.length, onclick: async () => { const o = M.clone(selected()), id = 's' + Date.now().toString(36), k = 1000 / Math.min(S.doc.w, S.doc.h), imgs = {}; o.forEach(q => { if (q.fill.img) imgs[q.fill.img] = S.doc.imgs[q.fill.img]; }); M.transform(M.snapshot(o), { s: k }); await kv.put('stamp/' + id, JSON.stringify({ id, t: Date.now(), name: M.nameOf(o[0]), objs: o, imgs })); sound('save'); closePop(); stuffPop(el); toast('Saved. You can use this piece in any project.'); } }, icon('save'), S.sel.length ? 'Save the selected shapes here' : 'Select shapes first to save them here'), h('div', { class: 'tiles lg', style: 'margin-top:10px' }, my), h('h3', 0, 'Ready-made emblems'), presetTiles(f => { closePop(); place(build(f)); })], Math.min(600, innerWidth - 420));
 }
-export const presetTiles = f => h('div', { class: 'tiles lg' }, PRESETS.map(p => h('button', { onclick: () => f(p.f, p.name) }, thumb(p.f().map(o => ({ ...o, parts: { ...o.parts, on: false } })), 108, 6), p.name)));
+const SHOTS = {}; export const presetTiles = f => h('div', { class: 'tiles lg' }, PRESETS.map(p => h('button', { onclick: () => f(p.f, p.name) }, SHOTS[p.name] ||= thumb(p.f().map(o => ({ ...o, parts: { ...o.parts, on: false } })), 108, 6), p.name)));
 export function settingsPop() {
   const re = () => { applyTheme(); readTheme(); keepSettings(); document.dispatchEvent(new Event('theme')); if (S.doc) refresh(); };
   const tb = Object.entries(THEMES).map(([k, t]) => h('button', { style: `background:${t[2]};color:${t[5]};border-color:${set.theme === k ? t[7] : t[4]}`, 'aria-pressed': String(set.theme === k), onclick: () => { set.theme = k; re(); settingsPop(); sound('place'); } }, h('i', { style: `background:${t[7]}` }), t[0] + (set.theme === k ? ' ✓' : '')));
-  openMid([h('h2', 0, 'Settings'), h('h3', 0, 'Theme'), h('div', { class: 'themes' }, tb), h('div', { class: 'grid g2', style: 'margin-top:18px;gap:6px 30px;align-items:center' }, toggle('Moving particles and bursts', set.motion, v => { set.motion = v; re(); }), toggle('Sounds', set.sound, v => { set.sound = v; keepSettings(); sound('place'); }), toggle('Bigger words and buttons', set.big, v => { set.big = v; re(); }), slider('Sound volume', set.vol, { min: 0, max: 100, unit: '%' }, v => { set.vol = v; keepSettings(); }, () => sound('place')), toggle('Outlines grow with the shape', set.scaleLines, v => { set.scaleLines = v; keepSettings(); }), btn('Calm mode: no movement, no sound', null, () => { set.motion = set.sound = false; re(); settingsPop(); })), updateBox()]);
+  openMid([h('h2', 0, 'Settings'), h('h3', 0, 'Theme'), h('div', { class: 'themes' }, tb), h('div', { class: 'grid g2', style: 'margin-top:18px;gap:6px 30px;align-items:center' }, toggle('Moving particles and bursts', set.motion, v => { set.motion = v; re(); }), toggle('Sounds', set.sound, v => { set.sound = v; keepSettings(); sound('place'); }), toggle('Bigger words and buttons', set.big, v => { set.big = v; re(); }), slider('Sound volume', set.vol, { min: 0, max: 100, unit: '%' }, v => { set.vol = v; keepSettings(); }, () => sound('place')), toggle('Fast mode (for slow PCs)', set.fast, v => { set.fast = v; keepSettings(); resizeStage(); }), toggle('Outlines grow with the shape', set.scaleLines, v => { set.scaleLines = v; keepSettings(); }), btn('Calm mode: no movement, no sound', null, () => { set.motion = set.sound = false; re(); settingsPop(); })), updateBox()]);
 }
 function updateBox() { // looks for a newer version on GitHub, only when the button is pressed
   if (!NATIVE) return '';
@@ -223,16 +256,20 @@ function updateBox() { // looks for a newer version on GitHub, only when the but
   return h('div', { class: 'row', style: 'margin-top:18px;gap:14px' }, b, h('div', { style: 'flex:2' }, note));
 }
 export function helpPop() {
-  const K = [['V', 'Select'], ['Ctrl Z', 'Undo'], ['N', 'Nodes'], ['Ctrl Y', 'Redo'], ['S', 'Shapes'], ['Ctrl C', 'Copy'], ['L', 'Line'], ['Ctrl V', 'Paste'], ['E', 'Eraser'], ['Ctrl D', 'Make another one'], ['T', 'Text'], ['Ctrl A', 'Select everything'], ['P', 'Paint'], ['Ctrl G', 'Group'], ['C', 'Connect'], ['Ctrl E', 'Export'], ['U', 'Pull'], ['0', 'Show the whole page'], ['Delete', 'Delete'], ['Arrows', 'Move a tiny bit']];
-  openMid([h('h2', 0, 'Help'), h('h3', 0, 'Mouse'), h('p', 0, 'Roll the wheel to zoom. Hold the right button and drag to move the page around.'), h('p', 0, 'Hold Shift while clicking to select more than one shape. Hold Shift while turning to turn in steps of 15°.'), h('h3', 0, 'Keyboard'), h('div', { class: 'keys' }, K.flatMap(([a, b]) => [h('kbd', 0, a), h('span', 0, b)])), h('p', { style: 'margin-top:16px' }, 'Your art saves by itself. You can always press Undo.')]);
+  const K = [['V', 'Select'], ['Ctrl Z', 'Undo'], ['N', 'Nodes'], ['Ctrl Y', 'Redo'], ['S', 'Shapes'], ['Ctrl C', 'Copy'], ['L', 'Line'], ['Ctrl V', 'Paste'], ['E', 'Eraser'], ['Ctrl D', 'Make another one'], ['T', 'Text'], ['Ctrl A', 'Select everything'], ['P', 'Paint'], ['Ctrl G', 'Group'], ['C', 'Connect'], ['Ctrl E', 'Export'], ['M', 'Mirror'], ['Space', 'Both sides at once'], ['U', 'Pull'], ['0', 'Show the whole page'], ['Delete', 'Delete'], ['Arrows', 'Move a tiny bit']];
+  openMid([h('h2', 0, 'Help'), h('h3', 0, 'Mouse'), h('p', 0, 'Roll the wheel to zoom. Hold the right button and drag to move the page around.'), h('p', 0, 'Hold Shift while clicking to select more than one shape. Hold Shift while pulling a corner to stretch it.'), h('p', 0, 'Hold Ctrl while you drag to keep things neat: straight lines, even steps, tidy angles, same proportions. It works with Select, Line, Nodes, Pull and Connect.'), h('p', 0, 'Hold Space while changing a size, and both sides grow together. Ctrl and Space work at the same time.'), h('h3', 0, 'Keyboard'), h('div', { class: 'keys' }, K.flatMap(([a, b]) => [h('kbd', 0, a), h('span', 0, b)])), h('p', { style: 'margin-top:16px' }, 'Your art saves by itself. You can always press Undo.')]);
 }
 
 // ---------- wiring ----------
 function ui() { if (!S.doc) return; opts(); $('#hint').textContent = HINT[S.tool]; }
-export function refresh() { rail(); ui(); props(); layers(); numbers(); }
+// Panels are redrawn at most once per frame, however many changes happen in between.
+const due = new Set(); let queued = 0; const ORDER = [() => mark(), ui, props, layers, numbers], soon = (...k) => () => { k.forEach(i => due.add(i)); if (!queued) queued = requestAnimationFrame(flush); };
+function flush() { cancelAnimationFrame(queued); queued = 0; if (!S.doc) return due.clear(); const l = [...due].sort(); due.clear(); l.forEach(i => ORDER[i]()); }
+export function refresh() { due.clear(); rail(); mirrorMark(); ui(); props(); layers(); numbers(); }
 let tt; export function showToast({ m }) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1800 + m.length * 45); }
 export function initPanels() {
-  on('sel', () => { ui(); props(); layersSoon(); numbers(); }); on('ui', ui); on('tool', () => { rail(); ui(); props(); }); on('num', numbers); on('hist', hist); on('changed', () => { layersSoon(); numbers(); }); on('zoom', zoomText); on('toast', showToast); on('geo', () => { layersSoon(); numbers(); });
-  on('editText', () => { S.tab = 'shape'; props(); const t = $('#txt'); if (t) { t.focus(); t.select(); } });
+  on('sel', soon(1, 2, 3, 4)); on('ui', soon(1)); on('tool', soon(0, 1, 2)); on('num', soon(4)); on('hist', hist); on('changed', soon(3, 4)); on('zoom', zoomText); on('toast', showToast); on('geo', soon(3, 4)); on('mirror', () => { mirrorMark(); soon(1, 2, 3)(); });
+  addEventListener('click', e => { if (e.detail) e.target.closest?.('button')?.blur(); }); // so Space never presses the last button again
+  on('editText', () => { S.tab = 'shape'; flush(); props(); const t = $('#txt'); if (t) { t.focus(); t.select(); } });
   addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !(opener && opener.contains(e.target))) { closePop(); } }, true);
 }

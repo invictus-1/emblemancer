@@ -21,7 +21,7 @@ export async function saveFile(name, blob) { // returns where it went
 export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(name || ''), { method: 'POST' });
 
 // ---------- settings ----------
-export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false };
+export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false };
 export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } }
 let t; export function keepSettings() { clearTimeout(t); t = setTimeout(() => kv.put('settings/main', JSON.stringify(set)), 250); }
 
@@ -46,8 +46,9 @@ export function applyTheme(k = set.theme) {
 }
 
 // ---------- sounds: tiny, made on the fly, no files ----------
-let ac; const TONES = { pick: [[520, .04]], place: [[330, .05], [495, .07]], paint: [[620, .05], [780, .05]], erase: [[240, .05], [170, .08]], snap: [[440, .04], [880, .06]], fuse: [[294, .08], [440, .08], [587, .16]], save: [[523, .07], [784, .12]], tick: [[700, .025]] };
+let ac, nap; const TONES = { pick: [[520, .04]], place: [[330, .05], [495, .07]], paint: [[620, .05], [780, .05]], erase: [[240, .05], [170, .08]], snap: [[440, .04], [880, .06]], fuse: [[294, .08], [440, .08], [587, .16]], save: [[523, .07], [784, .12]], tick: [[700, .025]] };
 export function sound(n) {
-  if (!set.sound || !set.vol || !TONES[n]) return; ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume(); let t = ac.currentTime + .005;
+  if (!set.sound || !set.vol || !TONES[n]) return; ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume(); clearTimeout(nap); nap = setTimeout(() => ac.suspend(), 2500); // no sound running while nothing happens
+  let t = ac.currentTime + .005;
   for (const [f, d] of TONES[n]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(set.vol / 100 * .16, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + d + .05); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .06); t += d * .8; }
 }

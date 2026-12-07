@@ -3,13 +3,15 @@ import * as M from './model.js';
 import { S, geo, mat, on, emit, toast, selected, byId, frame, touch, commit } from './model.js';
 import * as G from './geom.js';
 import { SHAPES } from './shapes.js';
-import { drawObj, STILL } from './render.js';
+import { drawObj, STILL, spec, ink, reach, forget } from './render.js';
+import { drawParts } from './parts.js';
+import * as Mir from './mirror.js';
 import { set, sound } from './settings.js';
 const { ap, inv, trs, xf, dist, clamp, rad, deg, normDeg } = G;
 
-let art, ui, ax, ux, W = 0, H = 0, D = 1, dirty = true, uiDirty = true, live = null, cache = null, C = {}, drag = null, hover = null, guides = [], space = false, bursts = [], t0 = performance.now();
+let art, ui, ax, ux, W = 0, H = 0, D = 1, dirty = true, uiDirty = true, live = null, plan = null, C = {}, drag = null, hot = null, lastMove = null, hover = null, guides = [], space = false, bursts = [], t0 = performance.now();
 export const redraw = () => { dirty = uiDirty = true; wake(); };
-const redrawUI = () => { uiDirty = true; wake(); };
+export const redrawUI = () => { uiDirty = true; wake(); };
 let awake = false; const wake = () => { if (!awake) { awake = true; requestAnimationFrame(tick); } };
 
 // ---------- view ----------
@@ -17,10 +19,10 @@ export const toWorld = e => { const b = ui.getBoundingClientRect(); return [(e.c
 const scr = p => [p[0] * S.view.z + S.view.x, p[1] * S.view.z + S.view.y];
 const px = n => n / S.view.z;
 export function fitPage() { const p = 40, z = Math.min((W - p * 2) / S.doc.w, (H - p * 2) / S.doc.h); S.view = { z, x: (W - S.doc.w * z) / 2, y: (H - S.doc.h * z) / 2 }; emit('zoom'); redraw(); }
-export function zoomBy(f, cx = W / 2, cy = H / 2) { const z = clamp(S.view.z * f, .03, 60), k = z / S.view.z; S.view = { z, x: cx - (cx - S.view.x) * k, y: cy - (cy - S.view.y) * k }; emit('zoom'); redraw(); }
+export function zoomBy(f, cx = W / 2, cy = H / 2) { gesture(); const z = clamp(S.view.z * f, .03, 60), k = z / S.view.z; S.view = { z, x: cx - (cx - S.view.x) * k, y: cy - (cy - S.view.y) * k }; emit('zoom'); redraw(); }
 export function zoomTo(z) { zoomBy(z / S.view.z); }
 export const viewCentre = () => [(W / 2 - S.view.x) / S.view.z, (H / 2 - S.view.y) / S.view.z];
-export function readTheme() { const s = getComputedStyle(document.documentElement), v = n => s.getPropertyValue(n).trim(); C = { acc: v('--acc'), accInk: v('--acc-ink'), bg: v('--stage'), ink: v('--ink'), dim: v('--dim'), panel: v('--panel'), bad: v('--bad'), c1: v('--check1'), c2: v('--check2'), line: v('--line') }; checker = null; cursors.clear(); cache = null; redraw(); }
+export function readTheme() { const s = getComputedStyle(document.documentElement), v = n => s.getPropertyValue(n).trim(); C = { acc: v('--acc'), accInk: v('--acc-ink'), bg: v('--stage'), ink: v('--ink'), dim: v('--dim'), panel: v('--panel'), bad: v('--bad'), c1: v('--check1'), c2: v('--check2'), line: v('--line') }; checker = null; cursors.clear(); plan = null; redraw(); }
 
 // ---------- drawing ----------
 let checker = null;
@@ -31,27 +33,63 @@ function page(ctx) { ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = C.bg; c
 function veil(ctx) { // fade anything outside the page
   const [x, y] = scr([0, 0]), w = S.doc.w * S.view.z, h = S.doc.h * S.view.z; ctx.setTransform(D, 0, 0, D, 0, 0); ctx.globalAlpha = .72; ctx.fillStyle = C.bg; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(x - .5, y - .5, w + 1, h + 1);
 }
-function drawArt(now) {
-  const z = S.view.z * D, t = set.motion ? (now - t0) / 1000 + STILL : STILL, objs = S.doc.objs;
-  if (live && !moving()) { // while dragging, everything that is not moving becomes two ready-made pictures
-    const ix = objs.map((o, i) => live.has(o.id) ? i : -1).filter(i => i >= 0), lo = ix[0], hi = ix[ix.length - 1], key = `${S.view.x},${S.view.y},${S.view.z},${W},${H},${lo},${hi},${S.doc.bg}`;
-    if (lo !== undefined) {
-      if (cache?.key !== key) {
-        const mk = f => { const c = new OffscreenCanvas(art.width, art.height), x = c.getContext('2d'); f(x); return c; };
-        cache = { key, lo: mk(x => { page(x); V(x); for (let i = 0; i < lo; i++) drawObj(x, objs[i], z, t); }), hi: mk(x => { V(x); for (let i = hi + 1; i < objs.length; i++) drawObj(x, objs[i], z, t); veil(x); }) };
-      }
-      ax.setTransform(1, 0, 0, 1, 0, 0); ax.drawImage(cache.lo, 0, 0); V(ax); for (let i = lo; i <= hi; i++) drawObj(ax, objs[i], z, t); ax.setTransform(1, 0, 0, 1, 0, 0); ax.drawImage(cache.hi, 0, 0); return;
-    }
+const clock = now => set.motion ? (now - t0) / 1000 + STILL : STILL;
+const safe = (x, o, z, t, max, parts) => { try { drawObj(x, o, z, t, max, parts); } catch (e) { console.error(e); } }; // one bad shape can never stop the rest from drawing
+const meet = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+// Split the page into layers: still pictures, moving particles, and whatever is being dragged. Only the last two cost anything per frame.
+function layersFor(t, held) {
+  const z = S.view.z * D, out = [{ objs: [], page: true }], seen = { x0: -S.view.x / S.view.z, y0: -S.view.y / S.view.z, x1: (W - S.view.x) / S.view.z, y1: (H - S.view.y) / S.view.z };
+  for (const o of S.doc.objs) {
+    if (o.hide) continue; if (held?.has(o)) { out.push({ o }); continue; }
+    const b = ink(o), fly = o.parts.on && set.motion ? { spec: spec(o), op: o.op / 100, box: reach(o) } : null; if (!meet(b, seen) && !(fly && meet(fly.box, seen))) continue; if (fly && o.parts.back) out.push(fly);
+    let i = out.length - 1; while (out[i].spec && !meet(out[i].box, b)) i--; if (!out[i].objs) { out.push({ objs: [] }); i = out.length - 1; } out[i].objs.push(o); if (fly && !o.parts.back) out.push(fly);
   }
-  page(ax); V(ax); for (const o of objs) drawObj(ax, o, z, t); veil(ax);
+  for (const l of out) if (l.objs) {
+    let x0 = 0, y0 = 0, x1 = art.width, y1 = art.height;
+    if (!l.page) { const b = l.objs.map(ink), f = (k, v) => Math[k](...b.map(v)); x0 = clamp(Math.floor(f('min', q => q.x0) * z + S.view.x * D) - 1, 0, x1 - 1); y0 = clamp(Math.floor(f('min', q => q.y0) * z + S.view.y * D) - 1, 0, y1 - 1); x1 = clamp(Math.ceil(f('max', q => q.x1) * z + S.view.x * D) + 1, x0 + 1, x1); y1 = clamp(Math.ceil(f('max', q => q.y1) * z + S.view.y * D) + 1, y0 + 1, y1); }
+    const c = new OffscreenCanvas(x1 - x0, y1 - y0), x = c.getContext('2d'); if (l.page) page(x); x.setTransform(z, 0, 0, z, S.view.x * D - x0, S.view.y * D - y0); for (const o of l.objs) safe(x, o, z, t, 1400, !set.motion); Object.assign(l, { c, x: x0, y: y0, objs: null });
+  }
+  return out;
+}
+// Slow PC: while zooming or sliding the page, move a picture of it and sharpen it when the mouse rests.
+let snap = null, slow = 0, rest = 0, lastArt = 0;
+function gesture() { rest = performance.now() + 140; if (slow > 3 && !snap && !live && art.width) { const c = new OffscreenCanvas(art.width, art.height); c.getContext('2d').drawImage(art, 0, 0); snap = { c, v: { ...S.view } }; } }
+function drawArt(now) {
+  const z = S.view.z * D, t = clock(now), objs = S.doc.objs;
+  if (snap && now < rest) { const k = S.view.z / snap.v.z; page(ax); ax.setTransform(k, 0, 0, k, (S.view.x - snap.v.x * k) * D, (S.view.y - snap.v.y * k) * D); ax.drawImage(snap.c, 0, 0); veil(ax); setTimeout(redraw, 150); return; } snap = null;
+  if (live) {
+    const tw = new Set(objs.filter(o => live.has(o.id) && o.tw).map(o => o.tw)), held = new Set(objs.filter(o => live.has(o.id) || tw.has(o.tw))), key = `${S.view.x},${S.view.y},${S.view.z},${W},${H},${S.doc.bg},${objs.length},${[...held].map(o => objs.indexOf(o))}`;
+    if (plan?.key !== key) plan = { key, l: layersFor(t, held) };
+    for (const l of plan.l) if (l.c) { ax.setTransform(1, 0, 0, 1, 0, 0); ax.drawImage(l.c, l.x, l.y); } else { V(ax); if (l.o) safe(ax, l.o, z, t, 500, true); else drawParts(ax, l.spec, t, l.op); }
+    return veil(ax);
+  }
+  page(ax); V(ax); for (const o of objs) safe(ax, o, z, t); veil(ax);
+}
+
+// ---------- particles on another processor core, so the app itself stays free ----------
+let fx = null, fxOn = false, fxWait = 0, fxId = 0, changed = 0;
+function startFx() {
+  fxId++; fxWait = 1; const l = layersFor(clock(performance.now()), null); if (l.filter(q => q.c).length > 12) return; // too many layers to be worth it
+  const [x, y] = scr([0, 0]), bmps = [], items = l.map(q => { if (!q.c) return { spec: q.spec, op: q.op }; const bmp = q.c.transferToImageBitmap(); bmps.push(bmp); return { bmp, x: q.x, y: q.y }; });
+  fx.w.postMessage({ play: { id: fxId, items, D, view: S.view, w: art.width, h: art.height, t0: performance.timeOrigin + t0 - STILL * 1000, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, bmps);
+}
+function stopFx() { if (!fx || (!fxOn && !fxWait)) return; fx.w.postMessage({ stop: 1 }); fx.c.style.zIndex = 0; fxOn = false; fxWait = 0; fxId++; }
+function initFx() {
+  try {
+    const c = document.getElementById('fx'), w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = () => { stopFx(); fx = null; redraw(); };
+    w.onmessage = ({ data: m }) => { if (m.ready) { fx = { w, c }; wake(); } else if (m.lost) { stopFx(); redraw(); } else if (m.shown === fxId && fxWait && !dirty) { fxOn = true; c.style.zIndex = 2; } };
+    const o = c.transferControlToOffscreen(); w.postMessage({ canvas: o }, [o]);
+  } catch { fx = null; } // then the page itself draws them
 }
 function tick(now) {
   awake = false; if (!S.doc || !W) return; const anim = moving() && !document.hidden && !document.body.classList.contains('home');
-  if (dirty || anim) { drawArt(now); dirty = false; }
-  if (uiDirty || bursts.length) { drawUI(now); uiDirty = false; }
-  if (anim || bursts.length) wake();
+  if (dirty) changed = now; if (dirty || !anim) stopFx();
+  if (dirty || (anim && !fxOn && (!set.fast || now - lastArt > 30))) { const a = performance.now(); drawArt(now); const b = performance.now() - a, d = now - lastArt; slow = clamp(slow + (b > 12 || (d > 34 && d < 400) ? 1 : -1), 0, 12); lastArt = now; dirty = false; }
+  if (anim && fx && !fxWait && !live && !drag && now - changed > 260) startFx();
+  const warm = hot && now - hot.t < 140; if (uiDirty || bursts.length || warm) { uiDirty = false; drawUI(now); }
+  if ((anim && !fxOn) || bursts.length || warm) wake();
 }
-const goLive = objs => { live = new Set(objs.map(o => o.id)); cache = null; }, endLive = () => { live = null; cache = null; };
+const goLive = objs => { live = new Set(objs.map(o => o.id)); plan = null; }, endLive = () => { live = null; plan = null; };
 
 // ---------- handles ----------
 const cursors = new Map();
@@ -66,7 +104,9 @@ const line = (p, close) => { ux.beginPath(); p.forEach((q, i) => i ? ux.lineTo(q
 const dot = (p, r, fill, stroke, w = 2) => { ux.beginPath(); ux.arc(p[0], p[1], r, 0, G.TAU); if (fill) { ux.fillStyle = fill; ux.fill(); } if (stroke) { ux.strokeStyle = stroke; ux.lineWidth = w; ux.stroke(); } };
 function badge(p, text, color = C.acc, ink = C.accInk) { ux.font = '600 14px Lexend, sans-serif'; const w = ux.measureText(text).width + 18, x = clamp(p[0] - w / 2, 4, W - w - 4), y = clamp(p[1] - 13, 4, H - 30); ux.fillStyle = color; ux.beginPath(); ux.roundRect(x, y, w, 26, 7); ux.fill(); ux.fillStyle = ink; ux.textAlign = 'left'; ux.textBaseline = 'middle'; ux.fillText(text, x + 9, y + 14); }
 function trace(o, color, w = 2) { ux.save(); ux.translate(S.view.x, S.view.y); ux.scale(S.view.z, S.view.z); ux.transform(...mat(o)); ux.strokeStyle = color; ux.lineWidth = w / S.view.z; ux.stroke(geo(o).path); ux.restore(); }
-function arrowKnob(h) { dot(h.p, 11, C.panel, C.acc); ux.save(); ux.translate(...h.p); ux.rotate(rad(h.a)); ux.fillStyle = C.acc; ux.fill(knob); ux.restore(); }
+const heat = p => hot && Math.abs(hot.p[0] - p[0]) + Math.abs(hot.p[1] - p[1]) < 1.5 ? (set.motion ? clamp((performance.now() - hot.t) / 110, 0, 1) : 1) : 0; // 0..1 while the mouse is on this dot
+function knobDot(p, r, fill, stroke) { const k = heat(p); if (k) { for (const [e, a] of [[2.3, .13], [1.9, .18], [1.5, .25]]) { ux.globalAlpha = a * k; dot(p, r * (1 + (e - 1) * k) + 4 * k, e > 2 ? C.ink : C.acc); } ux.globalAlpha = 1; } dot(p, r * (1 + .4 * k), fill, k > .3 ? C.ink : stroke, k > .3 ? 2.5 : 2); } // grows and glows under the mouse
+function arrowKnob(h) { knobDot(h.p, 11, C.panel, C.acc); ux.save(); ux.translate(...h.p); ux.rotate(rad(h.a)); ux.fillStyle = C.acc; ux.fill(knob); ux.restore(); }
 const knob = new Path2D('M-8 0L-3 -4.500V-1.300H3V-4.500L8 0L3 4.500V1.300H-3V4.500Z'), turnIcon = new Path2D('M-5 2.500A5.500 5.500 0 1 1 1.500 5.300M-5 2.500L-8 -1M-5 2.500L-1.200 .5');
 const degText = d => `${Math.round(normDeg(d) * 10) / 10}°`;
 
@@ -74,12 +114,17 @@ function drawUI(now) {
   ux.setTransform(D, 0, 0, D, 0, 0); ux.clearRect(0, 0, W, H); ux.lineJoin = 'round'; ux.setLineDash([]);
   const s = selected();
   for (const g of guides) { ux.strokeStyle = C.acc; ux.lineWidth = 1; const a = scr(g[0]), b = scr(g[1]); line([a, b]); ux.setLineDash([5, 4]); ux.stroke(); ux.setLineDash([]); }
+  if (Mir.mode()) { // the mirror line, and the twins of what is selected
+    const c = scr(Mir.middle()); ux.globalAlpha = .55; ux.strokeStyle = C.acc; ux.lineWidth = 1.5; ux.setLineDash([10, 7]); if (Mir.mode() & 1) { line([[c[0], 0], [c[0], H]]); ux.stroke(); } if (Mir.mode() & 2) { line([[0, c[1]], [W, c[1]]]); ux.stroke(); } ux.setLineDash([]); for (const o of s) for (const t of Mir.twins(o)) if (!S.sel.includes(t.id)) trace(t, C.acc, 1.5); ux.globalAlpha = 1;
+  }
   if (drag?.draw) drag.draw();
+  for (const [a, b] of drag?.rules || []) { const p = scr(a), q = scr(b); line([p, q]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; ux.setLineDash([4, 4]); ux.stroke(); ux.setLineDash([]); badge([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 22], `${degText(deg(Math.atan2(a[1] - b[1], b[0] - a[0])))}  ·  ${Math.round(dist(a, b))}`, C.panel, C.ink); }
   if (S.tool === 'select' && s.length) {
     const f = frame(s), h = handles(f); ux.strokeStyle = C.acc; ux.lineWidth = 1.5; line(h.box, true); ux.stroke(); if (s.length > 1) s.forEach(o => trace(o, C.acc, 1));
-    if (!s.every(o => o.lock)) { if (!drag || drag.knobs) { line([h.stem, h.rot]); ux.strokeStyle = C.acc; ux.stroke(); h.list.forEach(arrowKnob); dot(h.rot, 12, C.acc); ux.strokeStyle = C.accInk; ux.lineWidth = 2; ux.save(); ux.translate(...h.rot); ux.stroke(turnIcon); ux.restore(); } badge(h.below, degText(f.r)); }
+    if (!s.every(o => o.lock)) { if (!drag || drag.knobs) { line([h.stem, h.rot]); ux.strokeStyle = C.acc; ux.stroke(); h.list.forEach(arrowKnob); knobDot(h.rot, 12, C.acc); ux.strokeStyle = C.accInk; ux.lineWidth = 2; ux.save(); ux.translate(...h.rot); ux.stroke(turnIcon); ux.restore(); } badge(h.below, degText(f.r)); }
   } else if (S.tool === 'nodes' || S.tool === 'line') { if (s.length === 1 && (S.tool === 'nodes' || s[0].k === 'line') && !drag?.fresh) drawNodes(s[0]); }
   else if (S.tool === 'pull') drawPulls(s[0]);
+  else if (S.tool === 'spawn') drawSpawns(s[0]);
   else s.forEach(o => trace(o, C.acc));
   if (!drag && hover) {
     if (hover.o && !S.sel.includes(hover.o.id) && S.tool !== 'shape') trace(hover.o, C.acc, 1.5);
@@ -88,6 +133,7 @@ function drawUI(now) {
   for (const b of bursts) { const a = (now - b.t) / 520; if (a > 1) continue; for (const q of b.q) { const r = q.v * (1 - (1 - a) ** 3); ux.globalAlpha = 1 - a; dot([b.x + Math.cos(q.a) * r, b.y + Math.sin(q.a) * r], q.s * (1 - a), q.c); } } ux.globalAlpha = 1; bursts = bursts.filter(b => now - b.t < 520);
 }
 export function burst(o) { if (!set.motion || !o) return; const c = scr(frame([o]).c); bursts.push({ x: c[0], y: c[1], t: performance.now(), q: Array.from({ length: 26 }, (_, i) => ({ a: i / 26 * G.TAU + Math.random() * .2, v: 60 + Math.random() * 110, s: 3 + Math.random() * 5, c: i % 3 ? C.acc : C.ink })) }); redrawUI(); }
+const ghost = f => { f(); for (const b of Mir.flips()) { const c = scr(Mir.middle()); ux.save(); ux.translate(b & 1 ? 2 * c[0] : 0, b & 2 ? 2 * c[1] : 0); ux.scale(b & 1 ? -1 : 1, b & 2 ? -1 : 1); f(); ux.restore(); } }; // also draws the mirrored side
 function drawEdge(e) { if (e.seg) { line(e.seg.map(scr)); ux.strokeStyle = C.acc; ux.lineWidth = 6; ux.lineCap = 'round'; ux.stroke(); } dot(scr(e.p), 7, C.acc, C.accInk); }
 
 // ---------- finding things ----------
@@ -102,29 +148,36 @@ function hitNear(p, d = 18) { // an object under the mouse, or one whose edge is
   const h = hit(p); if (h) return h; let best = null, bd = px(d);
   for (const o of S.doc.objs) { if (o.hide || o.lock) continue; const n = G.nearest(geo(o).polys, ap(inv(mat(o)), p)); if (n.d < bd) { bd = n.d; best = o; } } return best;
 }
-function edgeOf(o, p) { // closest place on an object's edge, in page coordinates, with the direction that points outwards
-  const cs = xf(geo(o).cs, mat(o)), polys = G.flatten(cs), n = G.nearest(polys, p); if (!n.P) return null;
-  const sg = G.seg(cs[n.ci], n.si), st = G.straight(sg); let nx = n.ty, ny = -n.tx; const e = .4 + px(.5);
-  if (n.P.c ? G.inside(polys, [n.x + nx * e, n.y + ny * e]) : (p[0] - n.x) * nx + (p[1] - n.y) * ny < 0) { nx = -nx; ny = -ny; }
-  const a = [sg[0], sg[1]], b = [sg[6], sg[7]]; return { o, d: n.d, p: [n.x, n.y], n: [nx, ny], tan: [n.tx, n.ty], polys, straight: st, seg: st ? [a, b] : null, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], len: dist(a, b) };
+const openLine = o => (o.k === 'line' && !o.closed) || (o.k === 'path' && o.cs.length === 1 && !o.cs[0].c);
+function edgeOf(o, p, ends) { // closest place on an object's edge, in page coordinates, with the direction that points outwards. ends: how close counts as the end of a line
+  const g = geo(o), m = mat(o), q = ap(inv(m), p), turn = trs(0, 0, o.r);
+  if (ends && openLine(o)) { const P = g.polys[0].pts, L = P.length - 1, a = dist(P[0], q) <= dist(P[L], q), e = a ? P[0] : P[L], f = a ? P[1] : P[L - 1], d = dist(e, q), l = dist(e, f) || 1, n = ap(turn, [(e[0] - f[0]) / l, (e[1] - f[1]) / l]); if (d < ends) return { o, d, end: a ? 1 : 2, p: ap(m, e), n, tan: [-n[1], n[0]], straight: false, seg: null, polys: [] }; }
+  const n = G.nearest(g.polys, q); if (!n.P) return null;
+  const sg = G.seg(g.cs[n.ci], n.si), st = G.straight(sg); let nx = n.ty, ny = -n.tx; const e = .4 + px(.5);
+  if (n.P.c ? G.inside(g.polys, [n.x + nx * e, n.y + ny * e]) : (q[0] - n.x) * nx + (q[1] - n.y) * ny < 0) { nx = -nx; ny = -ny; }
+  const a = ap(m, [sg[0], sg[1]]), b = ap(m, [sg[6], sg[7]]); return { o, d: n.d, p: ap(m, [n.x, n.y]), n: ap(turn, [nx, ny]), tan: ap(turn, [n.tx, n.ty]), in: n.P.c && G.inside(g.polys, q), closed: n.P.c, get polys() { return G.flatten(xf(g.cs, m)); }, straight: st, seg: st ? [a, b] : null, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], len: dist(a, b) };
 }
 function stick(p, not) { // pull a line end onto the nearest edge or corner
   if (!S.line.stick) return null; let best = null, bd = px(12);
-  for (const o of S.doc.objs) { if (o.hide || o.id === not) continue; const b = M.worldBox(o); if (p[0] < b.x0 - bd || p[0] > b.x1 + bd || p[1] < b.y0 - bd || p[1] > b.y1 + bd) continue; const cs = xf(geo(o).cs, mat(o)); for (const c of cs) for (const n of c.n) { const d = dist(n, p) * .7; if (d < bd) { bd = d; best = [n[0], n[1]]; } } if (bd > px(5) || !best) { const n = G.nearest(G.flatten(cs), p); if (n.d < bd) { bd = n.d; best = [n.x, n.y]; } } } return best;
+  for (const o of S.doc.objs) { if (o.hide || o.id === not) continue; const b = M.worldBox(o); if (p[0] < b.x0 - bd || p[0] > b.x1 + bd || p[1] < b.y0 - bd || p[1] > b.y1 + bd) continue; const m = mat(o), q = ap(inv(m), p); for (const c of geo(o).cs) for (const n of c.n) { const d = dist(n, q) * .7; if (d < bd) { bd = d; best = ap(m, n); } } if (bd > px(5) || !best) { const n = G.nearest(geo(o).polys, q); if (n.d < bd) { bd = n.d; best = ap(m, [n.x, n.y]); } } } return best;
 }
-function magnet(f, t) { // line up with other objects and the page
+function magnet(f, t, range = 7) { // line up with other objects and the page
   guides = []; if (!S.magnet) return t; const R = rad(f.r), w = Math.abs(f.w * Math.cos(R)) + Math.abs(f.h * Math.sin(R)), h = Math.abs(f.w * Math.sin(R)) + Math.abs(f.h * Math.cos(R)), c = [f.c[0] + t[0], f.c[1] + t[1]];
   const near = [[], []]; const add = (b, k) => { near[0].push([b.x0, b], [(b.x0 + b.x1) / 2, b, k], [b.x1, b]); near[1].push([b.y0, b], [(b.y0 + b.y1) / 2, b, k], [b.y1, b]); }; add({ x0: 0, y0: 0, x1: S.doc.w, y1: S.doc.h }, 1); for (const b of drag.boxes) add(b);
-  const out = [...t]; [w, h].forEach((sz, i) => { let bd = px(7), best = null; for (const [v, b, k] of near[i]) for (const e of [0, -sz / 2, sz / 2]) { const d = Math.abs(c[i] + e - v) - (k && !e ? px(2) : 0); if (d < bd) { bd = d; best = [v - e - c[i], v, b]; } } if (best) { out[i] += best[0]; const b = best[2], oc = c[1 - i], lo = Math.min(i ? b.x0 : b.y0, oc - (i ? w : h) / 2), hi = Math.max(i ? b.x1 : b.y1, oc + (i ? w : h) / 2); guides.push(i ? [[lo, best[1]], [hi, best[1]]] : [[best[1], lo], [best[1], hi]]); } });
+  const out = [...t]; [w, h].forEach((sz, i) => { let bd = px(range), best = null; for (const [v, b, k] of near[i]) for (const e of [0, -sz / 2, sz / 2]) { const d = Math.abs(c[i] + e - v) - (k && !e ? px(2) : 0); if (d < bd) { bd = d; best = [v - e - c[i], v, b]; } } if (best) { out[i] += best[0]; const b = best[2], oc = c[1 - i], lo = Math.min(i ? b.x0 : b.y0, oc - (i ? w : h) / 2), hi = Math.max(i ? b.x1 : b.y1, oc + (i ? w : h) / 2); guides.push(i ? [[lo, best[1]], [hi, best[1]]] : [[best[1], lo], [best[1], hi]]); } });
   return out;
 }
 
 // ---------- select tool ----------
+// Ctrl = neat: straight directions, even steps, same proportions. Space = both sides at once.
+const ctrl = e => e.ctrlKey || e.metaKey, step = (v, n) => Math.round(v / n) * n, TEN = 10;
+const angled = (a, q, d = 15, n = TEN) => { const t = rad(step(deg(Math.atan2(q[1] - a[1], q[0] - a[0])), d)), l = n ? Math.max(n, step(dist(a, q), n)) : dist(a, q); return [a[0] + Math.cos(t) * l, a[1] + Math.sin(t) * l]; };
+const knobAt = (m, f) => { const h = handles(f); if (dist(m, h.rot) < 17) return { turn: true, p: h.rot }; let best = null, bd = 16; for (const k of h.list) { const d = dist(m, k.p); if (d < bd) { bd = d; best = k; } } return best; };
+const solo = s => Mir.mode() && s.length === 1 && !!(s[0].tw || Mir.centred(s[0])); // with the mirror on, this shape may split in two or join back
 function selectDown(p, e) {
   const m = [p[0] * S.view.z + S.view.x, p[1] * S.view.z + S.view.y], s = selected();
   if (s.length && !s.every(o => o.lock)) {
-    const f = frame(s), h = handles(f); if (dist(m, h.rot) < 17) return rotateDrag(p, s, f);
-    let best = null, bd = 16; for (const k of h.list) { const d = dist(m, k.p); if (d < bd) { bd = d; best = k; } } if (best) return resizeDrag(p, s, f, best);
+    const f = frame(s), k = knobAt(m, f); if (k?.turn) return rotateDrag(p, s, f); if (k) return resizeDrag(p, s, f, k);
   }
   const top = hit(p), on = s.find(o => hitObj(o, p)), inFrame = !top && s.length && (() => { const f = frame(s), q = ap(trs(0, 0, -f.r), [p[0] - f.c[0], p[1] - f.c[1]]); return Math.abs(q[0]) < f.w / 2 && Math.abs(q[1]) < f.h / 2; })();
   if (e.shiftKey && top) { M.select([top.id], true); return null; }
@@ -133,23 +186,27 @@ function selectDown(p, e) {
   return boxDrag(p, e);
 }
 function moveDrag(p, click, inFrame) {
-  const s = selected(), snap = M.snapshot(s), f = frame(s), ids = new Set(S.sel); let go = false;
-  return { boxes: S.doc.objs.filter(o => !ids.has(o.id) && !o.hide).map(M.worldBox),
-    move(q, e) { let t = [q[0] - p[0], q[1] - p[1]]; if (!go && Math.hypot(...t) < px(3)) return; if (!go) { go = true; goLive(s); } if (e.shiftKey) t = Math.abs(t[0]) > Math.abs(t[1]) ? [t[0], 0] : [0, t[1]]; M.transform(snap, { t: magnet(f, t) }); dirty = true; emit('num'); },
+  const s = selected(), snap = M.snapshot(s), f = frame(s), ids = new Set(M.hook.all(s).map(o => o.id)); let go = false;
+  return { settle: solo(s), boxes: S.doc.objs.filter(o => !ids.has(o.id) && !o.hide).map(M.worldBox),
+    move(q, e) { let t = [q[0] - p[0], q[1] - p[1]]; if (!go && Math.hypot(...t) < px(3)) return; if (!go) { go = true; goLive(s); } if (e.shiftKey) t = Math.abs(t[0]) > Math.abs(t[1]) ? [t[0], 0] : [0, t[1]];
+      if (ctrl(e)) { // straight or diagonal only, in steps of 10, with a stronger magnet
+        const a = Math.abs(step(deg(Math.atan2(t[1], t[0])), 45)), i = a % 180 === 0 ? 0 : a === 90 ? 1 : -1; if (i < 0) { const n = step(Math.max(Math.abs(t[0]), Math.abs(t[1])), TEN); t = [Math.sign(t[0]) * n, Math.sign(t[1]) * n]; guides = []; } else { const l = [0, 0]; l[i] = t[i]; const m = magnet(f, l, 18)[i]; guides = guides.filter(g => g[0][i] === g[1][i]); t = [0, 0]; t[i] = m !== l[i] ? m : step(l[i], TEN); }
+      } else t = magnet(f, t); this.rules = ctrl(e) && (t[0] || t[1]) ? [[f.c, [f.c[0] + t[0], f.c[1] + t[1]]]] : null;
+      M.transform(snap, { t }); dirty = true; emit('num'); },
     up() { if (go) commit(); else if (click && !S.sel.every(i => i === click.id)) M.select([click.id]); else if (inFrame) M.select([]); } };
 }
 function rotateDrag(p, s, f) {
   const snap = M.snapshot(s), a0 = Math.atan2(p[1] - f.c[1], p[0] - f.c[0]); goLive(s);
-  return { knobs: true, cursor: 'grabbing', move(q, e) { let d = Math.round(f.r + deg(Math.atan2(q[1] - f.c[1], q[0] - f.c[0]) - a0)); const st = e.shiftKey ? 15 : 45, n = Math.round(d / st) * st; if (e.shiftKey || (S.magnet && Math.abs(d - n) <= 2)) d = n; M.transform(snap, { pivot: f.c, d: d - f.r }); dirty = true; emit('num'); }, up: commit };
+  return { knobs: true, cursor: 'grabbing', settle: solo(s), move(q, e) { let d = Math.round(f.r + deg(Math.atan2(q[1] - f.c[1], q[0] - f.c[0]) - a0)); const neat = e.shiftKey || ctrl(e), st = neat ? 15 : 45, n = Math.round(d / st) * st; if (neat || (S.magnet && Math.abs(d - n) <= 2)) d = n; M.transform(snap, { pivot: f.c, d: d - f.r }); dirty = true; emit('num'); }, up: commit };
 }
 function resizeDrag(p, s, f, h) {
-  const snap = M.snapshot(s), I = trs(0, 0, -f.r), R = trs(0, 0, f.r), off = ap(R, [-h.x * f.w / 2, -h.y * f.h / 2]), an = [f.c[0] + off[0], f.c[1] + off[1]], l0 = ap(I, [p[0] - an[0], p[1] - an[1]]); goLive(s);
-  const w = Math.max(f.w, .01), hh = Math.max(f.h, .01), pad = [l0[0] - h.x * f.w, l0[1] - h.y * f.h]; // keep the grab point under the mouse
-  return { knobs: true, cursor: arrowCursor(h.a), move(q, e) {
-    const l = ap(I, [q[0] - an[0], q[1] - an[1]]), x = (l[0] - pad[0]) * h.x, y = (l[1] - pad[1]) * h.y; let sx = 1, sy = 1; const lo = 4;
-    if (h.x && h.y) { if (e.shiftKey && f.sides) { sx = Math.max(lo, x) / w; sy = Math.max(lo, y) / hh; } else sx = sy = Math.max(lo / Math.max(w, hh), (x * f.w + y * f.h) / (f.w * f.w + f.h * f.h || 1)); }
-    else if (h.x) sx = Math.max(lo, x) / w; else sy = Math.max(lo, y) / hh;
-    M.resize(snap, f, h.x, h.y, sx, sy, set.scaleLines); dirty = true; emit('num');
+  const snap = M.snapshot(s), I = trs(0, 0, -f.r), at = q => ap(I, [q[0] - f.c[0], q[1] - f.c[1]]), l0 = at(p), w = Math.max(f.w, .01), hh = Math.max(f.h, .01), off = [l0[0] - h.x * f.w / 2, l0[1] - h.y * f.h / 2]; // keep the grab point under the mouse
+  const cen = s.length === 1 && Mir.centred(s[0]), odd = !M.near90(f.r), side = Math.round(f.r / 90) % 2, mx = cen && (odd || Mir.mode() & (side ? 2 : 1)), my = cen && (odd || Mir.mode() & (side ? 1 : 2)); goLive(s); // on the mirror line both sides always grow together
+  return { knobs: true, cursor: arrowCursor(h.a), settle: solo(s), move(q, e) {
+    const l = at(q), bx = space || mx, by = space || my, X = (l[0] - off[0]) * h.x, Y = (l[1] - off[1]) * h.y, x = bx ? X * 2 : X + f.w / 2, y = by ? Y * 2 : Y + f.h / 2, lo = 4; let sx = 1, sy = 1;
+    if (h.x && h.y) { if (e.shiftKey && !ctrl(e) && f.sides) { sx = Math.max(lo, x) / w; sy = Math.max(lo, y) / hh; } else sx = sy = Math.max(lo / Math.max(w, hh), (x * f.w + y * f.h) / (f.w * f.w + f.h * f.h || 1)); }
+    else { if (h.x) sx = Math.max(lo, x) / w; else sy = Math.max(lo, y) / hh; if (ctrl(e)) sx = sy = h.x ? sx : sy; }
+    M.resize(snap, f, bx ? 0 : h.x, by ? 0 : h.y, sx, sy, set.scaleLines); dirty = true; emit('num');
   }, up: commit };
 }
 function boxDrag(p, e) {
@@ -162,32 +219,32 @@ function boxDrag(p, e) {
 function shapeDown(p) {
   const d = SHAPES[S.shape], ar = d.ar || 1; let o = null;
   const mk = (x, y, w, h) => { if (!o) { o = M.make(S.shape); M.add([o]); goLive([o]); } Object.assign(o, { x, y, w: Math.max(4, w), h: Math.max(4, h) }); touch(o); dirty = true; };
-  return { move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.shiftKey) { const k = Math.max(w / ar, h); w = k * ar; h = k; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
-    up() { if (!o) { const z = Math.min(S.doc.w, S.doc.h) * .35; mk(p[0], p[1], ar > 1 ? z * Math.min(ar, 1.8) : z * ar, ar > 1 ? z * Math.min(ar, 1.8) / ar : z); } sound('place'); setTool('select'); commit(); } };
+  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.shiftKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space) { mk(p[0], p[1], w * 2, h * 2); emit('num'); return; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
+    up() { if (!o) { const z = Math.min(S.doc.w, S.doc.h) * .35; mk(p[0], p[1], ar > 1 ? z * Math.min(ar, 1.8) : z * ar, ar > 1 ? z * Math.min(ar, 1.8) / ar : z); } emit('born', [o]); sound('place'); setTool('select'); commit(); } };
 }
-function textDown(p) { return { move() { }, up() { const k = Math.min(S.doc.w, S.doc.h) / 700, o = M.make('text', { x: p[0], y: p[1], p: { text: 'TEXT', font: set.font || 'cinzel', space: 4, bend: 0 }, sx: k, sy: k }); M.add([o]); sound('place'); setTool('select'); commit(); emit('editText'); } }; }
+function textDown(p) { return { move() { }, up() { const k = Math.min(S.doc.w, S.doc.h) / 700, o = M.make('text', { x: p[0], y: p[1], p: { text: 'TEXT', font: set.font || 'cinzel', space: 4, bend: 0 }, sx: k, sy: k }); M.add([o]); emit('born', [o]); sound('place'); setTool('select'); commit(); emit('editText'); } }; }
 
 // ---------- line & eraser ----------
 const strokes = e => { const l = e.getCoalescedEvents?.(); return l?.length ? l : [e]; };
 function lineDown(p, e) {
   const s = selected()[0]; if (s && S.sel.length === 1 && s.k === 'line') { const n = nodeDown(p, e, true); if (n) return n; }
   const a = stick(p) || p, L = S.line; let b = a, pts = [a], ang = 0; const free = L.style === 'free';
-  return { fresh: true, move(q, ev) { if (free) { for (const c of strokes(ev)) pts.push(toWorld(c)); return; } b = stick(q) || q; if (ev.shiftKey) { const r = dist(a, q), t = Math.round(deg(Math.atan2(q[1] - a[1], q[0] - a[0])) / 15) * 15; b = [a[0] + Math.cos(rad(t)) * r, a[1] + Math.sin(rad(t)) * r]; } ang = deg(Math.atan2(a[1] - b[1], b[0] - a[0])); },
-    draw() { const P = (free ? pts : [a, b]).map(scr); ux.lineCap = 'round'; ux.strokeStyle = S.brush.fill.t === 'none' ? C.acc : S.brush.fill.a; ux.lineWidth = Math.max(1, L.w * S.view.z); line(P); ux.stroke(); if (!free) badge([P[1][0], P[1][1] - 34], `${degText(ang)}  ·  ${Math.round(dist(a, b))} long`); },
+  return { fresh: true, move(q, ev) { if (free) { for (const c of strokes(ev)) pts.push(toWorld(c)); return; } b = ctrl(ev) ? angled(a, q) : ev.shiftKey ? angled(a, q, 15, 0) : stick(q) || q; ang = deg(Math.atan2(a[1] - b[1], b[0] - a[0])); },
+    draw() { const P = (free ? pts : [a, b]).map(scr); ux.lineCap = 'round'; ux.strokeStyle = S.brush.fill.t === 'none' ? C.acc : S.brush.fill.a; ux.lineWidth = Math.max(1, L.w * S.view.z); ghost(() => { line(P); ux.stroke(); }); if (!free) badge([P[1][0], P[1][1] - 34], `${degText(ang)}  ·  ${Math.round(dist(a, b))} long`); },
     up() {
       const P = free ? G.thin(pts, px(2.5)) : [a, b]; if (P.length < 2 || (P.length < 3 && dist(P[0], P[P.length - 1]) < px(5))) { const o = hit(p); M.select(o ? [o.id] : []); return; }
       const closed = L.closed && (free || L.nodes > 2), o = M.make('line', { pts: P, curvy: free ? 80 : L.curvy, closed, stroke: { ...S.brush.stroke, on: true, w: L.w, color: S.brush.fill.t === 'none' ? S.brush.stroke.color : S.brush.fill.a } });
-      if (!closed) o.fill.t = 'none'; M.recentre(o); if (!free) M.setNodes(o, L.nodes); M.add([o]); commit(); sound('place');
+      if (!closed) o.fill.t = 'none'; M.recentre(o); if (!free) M.setNodes(o, L.nodes); M.add([o]); emit('born', [o]); commit(); sound('place');
     } };
 }
 function eraserDown(p) {
   const E = S.eraser, free = E.style === 'free', pts = [p]; let b = p;
-  return { move(q, ev) { if (free) for (const c of strokes(ev)) pts.push(toWorld(c)); b = q; if (ev.shiftKey && !free) { const r = dist(p, q), t = Math.round(deg(Math.atan2(q[1] - p[1], q[0] - p[0])) / 15) * 15; b = [p[0] + Math.cos(rad(t)) * r, p[1] + Math.sin(rad(t)) * r]; } },
-    draw() { ux.lineCap = E.tip === 'round' ? 'round' : 'butt'; ux.globalAlpha = .75; ux.strokeStyle = S.doc.bg || C.c1; ux.lineWidth = E.w * S.view.z; line((free ? pts : [p, b]).map(scr)); ux.stroke(); ux.globalAlpha = 1; dot(scr(b), E.w * S.view.z / 2, null, C.bad); },
+  return { move(q, ev) { if (free) for (const c of strokes(ev)) pts.push(toWorld(c)); b = !free && ctrl(ev) ? angled(p, q) : !free && ev.shiftKey ? angled(p, q, 15, 0) : q; },
+    draw() { ux.lineCap = E.tip === 'round' ? 'round' : 'butt'; ux.globalAlpha = .75; ux.strokeStyle = S.doc.bg || C.c1; ux.lineWidth = E.w * S.view.z; ghost(() => { line((free ? pts : [p, b]).map(scr)); ux.stroke(); }); ux.globalAlpha = 1; dot(scr(b), E.w * S.view.z / 2, null, C.bad); },
     up() {
       const P = free ? G.thin(pts, Math.max(px(1.5), E.w * .04)) : [p, b], tip = E.tip === 'round';
       const cs = P.length < 2 || dist(P[0], P[P.length - 1]) + P.length * .01 < .05 ? (tip ? [G.ellipse(p[0], p[1], E.w / 2)] : [G.poly([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(v => [p[0] + v[0] * E.w / 2, p[1] + v[1] * E.w / 2]))]) : G.outline([G.smooth(P, false, free ? 1 : 0)], E.w, tip ? 'round' : 'butt', 'round');
-      const s = selected().filter(o => !o.lock), n = M.erase(cs, s.length ? s : S.doc.objs.filter(o => !o.lock && !o.hide)); if (n) { commit(); emit('sel'); sound('erase'); } else if (s.length) toast('Only the selected shape can be erased right now. Click "Erase everything" to erase other shapes too.');
+      const s = selected().filter(o => !o.lock), n = M.erase(Mir.withFlips(cs), s.length ? s : S.doc.objs.filter(o => !o.lock && !o.hide)); if (n) { commit(); emit('sel'); sound('erase'); } else if (s.length) toast('Only the selected shape can be erased right now. Click "Erase everything" to erase other shapes too.');
     } };
 }
 
@@ -195,37 +252,59 @@ function eraserDown(p) {
 const nodeList = o => o.k === 'line' ? o.pts.map((p, i) => ({ ci: 0, i, p })) : geo(o).cs.flatMap((c, ci) => c.n.map((n, i) => ({ ci, i, p: n })));
 function drawNodes(o) {
   trace(o, C.acc, 1.5); const m = mat(o), at = p => scr(ap(m, p)), sel = S.nodeSel; const many = M.nodeCount(o) > 160;
-  if (sel && o.k === 'path') { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [2, 4]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01) { const a = at(n), b = at([n[k], n[k + 1]]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; line([a, b]); ux.stroke(); dot(b, 6, C.ink, C.panel); } }
-  for (const n of nodeList(o)) { const on = sel && sel[0] === n.ci && sel[1] === n.i; dot(at(n.p), on ? 9 : many ? 3.5 : 6.5, on ? C.acc : C.panel, on ? C.ink : C.acc); }
+  if (sel && o.k === 'path') { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [2, 4]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01) { const a = at(n), b = at([n[k], n[k + 1]]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; line([a, b]); ux.stroke(); knobDot(b, 6, C.ink, C.panel); } }
+  for (const n of nodeList(o)) { const on = sel && sel[0] === n.ci && sel[1] === n.i; const q = at(n.p); knobDot(q, on ? 9 : many && !heat(q) ? 3.5 : 6.5, on ? C.acc : C.panel, on ? C.ink : C.acc); }
   if (o.k === 'line' && o.pts.length === 2 && !drag) { const a = at(o.pts[0]), b = at(o.pts[1]), g = ap(m, o.pts[0]), h = ap(m, o.pts[1]); badge([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 34], degText(deg(Math.atan2(g[1] - h[1], h[0] - g[0])))); }
+}
+// With the mirror on, dots of a shape on the mirror line move in pairs.
+const nodeAt = (o, ci, i) => o.k === 'line' ? o.pts[i] : o.cs[ci].n[i];
+function partners(o, ci, i) { const m = mat(o), w = ap(m, nodeAt(o, ci, i)), out = []; for (const b of Mir.flips()) { const q = ap(inv(m), Mir.flipPt(w, b)); let best = null, bd = 1; for (const n of nodeList(o)) { const d = dist(n.p, q); if (d < bd) { bd = d; best = { b, ci: n.ci, i: n.i, self: n.ci === ci && n.i === i }; } } if (best) out.push(best); } return out; }
+function pairUp(o, ci, i, list) { // copy one dot, and its handles, to the other side
+  const m = mat(o), I = inv(m), n = nodeAt(o, ci, i), f = (x, y, b) => ap(I, Mir.flipPt(ap(m, [x, y]), b)); for (const q of list) { if (q.self) continue; const a = f(n[0], n[1], q.b); if (o.k === 'line') { o.pts[q.i] = a; continue; } const u = f(n[2], n[3], q.b), v = f(n[4], n[5], q.b); o.cs[q.ci].n[q.i] = q.b === 3 ? [...a, ...u, ...v] : [...a, ...v, ...u]; }
+}
+function dotAt(o, q) { // the dot or curve handle under the mouse
+  const sel = S.nodeSel; if (sel && o.k === 'path') { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [4, 2]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01 && Math.hypot(n[k] - q[0], n[k + 1] - q[1]) < px(10)) return { h: k, ci: sel[0], i: sel[1], p: [n[k], n[k + 1]] }; }
+  let best = null, bd = px(12); for (const n of nodeList(o)) { const d = dist(n.p, q); if (d < bd) { bd = d; best = n; } } return best;
 }
 function nodeDown(p, e, only) {
   let o = selected()[0]; if (S.sel.length !== 1) o = null;
   if (o && !o.lock) {
-    const m = mat(o), I = inv(m), q = ap(I, p), sel = S.nodeSel;
-    if (sel && o.k === 'path') { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [4, 2]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01 && Math.hypot(n[k] - q[0], n[k + 1] - q[1]) < px(10)) return handleDrag(o, n, k, I); }
-    let best = null, bd = px(12); for (const n of nodeList(o)) { const d = dist(n.p, q); if (d < bd) { bd = d; best = n; } }
-    if (best) return nodeDrag(o, best.ci, best.i, p);
+    const q = ap(inv(mat(o)), p), k = dotAt(o, q), cen = Mir.centred(o); if (k?.h) return handleDrag(o, k, cen); if (k) return nodeDrag(o, k.ci, k.i, p, false, cen);
     const n = G.nearest(geo(o).polys, q); if (n.d < px(8)) { // click on the edge itself: new node
-      if (o.k === 'line') { o.pts.splice(n.si + 1, 0, [n.x, n.y]); touch(o); sound('pick'); return nodeDrag(o, 0, n.si + 1, p, true); }
-      const ci = n.ci, si = n.si, t = n.t; if (o.k !== 'path' || o.pulls?.length) freeShape(o); const i = G.splitNode(o.cs[ci], si, t); touch(o); sound('pick'); return nodeDrag(o, ci, i, p, true);
+      const { si, t } = n, w = ap(mat(o), [n.x, n.y]); let ci = 0, i = si + 1; if (o.k === 'line') o.pts.splice(i, 0, [n.x, n.y]); else { if (o.k !== 'path' || o.pulls?.length) freeShape(o); ci = n.ci; i = G.splitNode(o.cs[ci], si, t); } touch(o); sound('pick');
+      if (cen) for (const b of Mir.flips()) { const v = ap(inv(mat(o)), Mir.flipPt(w, b)); if (nodeList(o).some(d => dist(d.p, v) < 1)) continue; const z = G.nearest(geo(o).polys, v); if (z.d > 2) continue; if (o.k === 'line') o.pts.splice(z.si + 1, 0, [z.x, z.y]); else G.splitNode(o.cs[z.ci], z.si, z.t); if (z.ci === ci && z.si + 1 <= i) i++; touch(o); }
+      return nodeDrag(o, ci, i, p, true, cen);
     }
   }
   if (only) return null; const h = hit(p); M.select(h ? [h.id] : []); if (h && S.sel.length > 1) { S.sel = [h.id]; emit('sel'); } return null;
 }
 function freeShape(o) { const was = M.nameOf(o); M.toPath(o); toast(`${was} is now a free shape. Press Undo if you want its sliders back.`); emit('sel'); }
-function nodeDrag(o, ci, i, p, made) {
-  S.nodeSel = [ci, i]; emit('ui'); let go = false, a = null;
-  return { move(q) {
-    if (!go && dist(p, q) < px(3)) return; if (!go) { go = true; if (o.k !== 'line' && (o.k !== 'path' || o.pulls?.length)) freeShape(o); S.nodeSel = [ci, i]; goLive([o]); }
-    if (o.k === 'line' && !o.closed && (i === 0 || i === o.pts.length - 1)) q = stick(q, o.id) || q;
-    const l = ap(inv(mat(o)), q); if (o.k === 'line') o.pts[i] = l; else { const n = o.cs[ci].n[i]; a ||= [l[0] - n[0], l[1] - n[1]]; const dx = l[0] - n[0], dy = l[1] - n[1]; for (let k = 0; k < 6; k += 2) { n[k] += dx; n[k + 1] += dy; } } touch(o); dirty = true; emit('num');
+function beside(o, ci, i) { const l = o.k === 'line' ? o.pts : o.cs[ci].n, N = l.length, shut = o.k === 'line' ? o.closed : o.cs[ci].c, m = mat(o), out = []; for (const j of [i - 1, i + 1]) if (shut || (j >= 0 && j < N)) out.push(ap(m, l[(j + N) % N])); return N === 2 ? out.slice(0, 1) : out; }
+function neatDot(q, nb) { // the closest place where both neighboring lines have tidy 15° angles
+  if (nb.length < 2) return angled(nb[0], q); const [a, b] = nb; let best = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bd = dist(best, q);
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { if (i === j) continue; const u = rad(i * 15), v = rad(j * 15), k = Math.cos(u) * Math.sin(v) - Math.sin(u) * Math.cos(v), t = ((b[0] - a[0]) * Math.sin(v) - (b[1] - a[1]) * Math.cos(v)) / k, c = [a[0] + Math.cos(u) * t, a[1] + Math.sin(u) * t], d = dist(c, q); if (d < bd && dist(c, a) > 1 && dist(c, b) > 1) { bd = d; best = c; } }
+  return best;
+}
+function nodeDrag(o, ci, i, p, made, cen) {
+  S.nodeSel = [ci, i]; emit('ui'); let go = false, list = [];
+  return { move(q, e) {
+    if (!go && dist(p, q) < px(3)) return; if (!go) { go = true; if (o.k !== 'line' && (o.k !== 'path' || o.pulls?.length)) freeShape(o); S.nodeSel = [ci, i]; if (cen) list = partners(o, ci, i); goLive([o]); }
+    this.rules = null; if (ctrl(e)) { const nb = beside(o, ci, i); q = neatDot(q, nb); this.rules = nb.map(a => [a, q]); } else if (o.k === 'line' && !o.closed && (i === 0 || i === o.pts.length - 1)) q = stick(q, o.id) || q;
+    for (const s of list) if (s.self) { const c = Mir.middle(); q = [s.b & 1 ? c[0] : q[0], s.b & 2 ? c[1] : q[1]]; }
+    const l = ap(inv(mat(o)), q); if (o.k === 'line') o.pts[i] = l; else { const n = o.cs[ci].n[i], dx = l[0] - n[0], dy = l[1] - n[1]; for (let k = 0; k < 6; k += 2) { n[k] += dx; n[k + 1] += dy; } } pairUp(o, ci, i, list); touch(o); dirty = true; hot = { p: scr(q), t: 0 }; emit('num');
   }, up() { if (go || made) { M.recentre(o); commit(); emit('ui'); } } };
 }
-function handleDrag(o, n, k, I) { const sm = M.isSmooth(n); goLive([o]); return { move(q, e) { const l = ap(I, q); n[k] = l[0]; n[k + 1] = l[1]; if (sm && !e.altKey) { const j = 6 - k, L = Math.hypot(n[j] - n[0], n[j + 1] - n[1]), d = Math.hypot(l[0] - n[0], l[1] - n[1]) || 1; n[j] = n[0] - (l[0] - n[0]) / d * L; n[j + 1] = n[1] - (l[1] - n[1]) / d * L; } touch(o); dirty = true; }, up() { M.recentre(o); commit(); } }; }
+function handleDrag(o, { ci, i, h: k }, cen) {
+  const I = inv(mat(o)), sm = M.isSmooth(o.cs[ci].n[i]), list = cen ? partners(o, ci, i) : [], self = list.find(s => s.self && s.b !== 3), j = 6 - k; goLive([o]);
+  return { move(q, e) {
+    const n = o.cs[ci].n[i]; if (ctrl(e)) q = angled(ap(mat(o), n), q, 15, 0); const l = ap(I, q); n[k] = l[0]; n[k + 1] = l[1];
+    if (self) { const f = ap(I, Mir.flipPt(q, self.b)); n[j] = f[0]; n[j + 1] = f[1]; } else if (sm && !e.altKey) { const L = Math.hypot(n[j] - n[0], n[j + 1] - n[1]), d = Math.hypot(l[0] - n[0], l[1] - n[1]) || 1; n[j] = n[0] - (l[0] - n[0]) / d * L; n[j + 1] = n[1] - (l[1] - n[1]) / d * L; }
+    pairUp(o, ci, i, list); touch(o); dirty = true; hot = { p: scr(q), t: 0 };
+  }, up() { M.recentre(o); commit(); } };
+}
 
 // ---------- paint ----------
-export function applyPaint(o, tab = S.paintTab) { const b = M.clone(S.brush[tab]); if (tab === 'fill') { if (o.k === 'line' && !o.closed) { o.stroke = { ...o.stroke, color: b.a }; } else o.fill = b.t === 'img' ? o.fill : b; } else o[tab] = { ...b, on: true }; if (tab === 'stroke' || tab === 'fill') touch(o); }
+export function applyPaint(o, tab = S.paintTab) { const b = M.clone(S.brush[tab]); if (tab === 'fill') { if (o.k === 'line' && !o.closed) { o.stroke = { ...o.stroke, color: b.a }; } else o.fill = b.t === 'img' ? o.fill : b; } else o[tab] = { ...b, on: true, ...(tab === 'parts' && o.parts.at ? { at: o.parts.at } : {}) }; if (tab === 'stroke' || tab === 'fill') touch(o); }
 function paintDown(p) {
   const done = new Set(), go = q => { const o = hit(q); if (!o || done.has(o.id)) return; done.add(o.id); applyPaint(o); S.sel = [o.id]; emit('sel'); dirty = true; sound('paint'); }; go(p); if (!done.size) { M.select([]); return null; }
   return { move: go, up: commit };
@@ -233,23 +312,31 @@ function paintDown(p) {
 
 // ---------- connect: grab an edge, drop it on another edge ----------
 function connectDown(p) {
-  const o = hitNear(p); if (!o) { M.select([]); return null; } M.select([o.id]); const s = selected(), ids = new Set(S.sel), A = edgeOf(o, p), a0 = A.straight ? A.mid : A.p, snap = M.snapshot(s), K = S.connect, sw = q => q.stroke.on ? q.stroke.w / 2 : 0; let B = null, go = false, last = null; goLive(s);
-  return { move(q) {
-    if (!go && dist(p, q) < px(4)) return; go = true; B = null; let bd = px(45);
-    for (const t of S.doc.objs) { if (ids.has(t.id) || t.hide) continue; const b = M.worldBox(t); if (q[0] < b.x0 - bd || q[0] > b.x1 + bd || q[1] < b.y0 - bd || q[1] > b.y1 + bd) continue; const e = edgeOf(t, q); if (e && (e.d < bd || G.inside(e.polys, q))) { B = e; bd = Math.min(bd, e.d); } }
+  const o = hitNear(p); if (!o) { M.select([]); return null; } M.select([o.id]); const s = selected(), ids = new Set(M.hook.all(s).map(q => q.id)), A = edgeOf(o, p, 1e9), kind = M.kindOf(o), a0 = A.straight ? A.mid : A.p, snap = M.snapshot(s), K = S.connect, sw = q => q.stroke.on ? q.stroke.w / 2 : 0; let B = null, go = false, last = null; goLive(s);
+  return { settle: solo(s), move(q, ev) {
+    if (!go && dist(p, q) < px(4)) return; go = true; const was = B; B = null; let bd = px(45);
+    for (const t of S.doc.objs) { if (ids.has(t.id) || (o.tw && t.tw === o.tw) || t.hide || (K.same && M.kindOf(t) !== kind)) continue; const b = M.worldBox(t); if (q[0] < b.x0 - bd || q[0] > b.x1 + bd || q[1] < b.y0 - bd || q[1] > b.y1 + bd) continue; const e = edgeOf(t, q, px(34)); if (!e) continue; const d = e.d * (was?.o === t ? .55 : 1) - (e.end && A.end ? px(8) : 0); if (d < bd || (e.in && !B)) { B = e; bd = Math.min(bd, d); } } // the shape it already holds on to wins ties, so it does not jump about
+    if (B?.seg && was?.seg && B.o === was.o && dist(B.mid, was.mid) > .01) { const n = G.nearest(G.flatten([G.poly(was.seg, false)]), q); if (n.d - B.d < px(5)) B = Object.assign(Object.create(was, { p: { writable: true }, d: { writable: true } }), { p: [n.x, n.y], d: n.d }); } // same for the two edges at a corner
     if (!B) { M.transform(snap, { t: [q[0] - p[0], q[1] - p[1]] }); dirty = true; emit('num'); return; }
     const d = K.turn ? deg(Math.atan2(-B.n[1], -B.n[0]) - Math.atan2(A.n[1], A.n[0])) : 0, both = A.straight && B.straight, k = K.size && both ? clamp(B.len / A.len, .05, 20) : 1; let at = B.p;
-    if (both) { if (K.size) at = B.mid; else { const u = (B.p[0] - B.mid[0]) * B.tan[0] + (B.p[1] - B.mid[1]) * B.tan[1], e = (B.len - A.len) / 2; let v = u, vd = px(14); for (const c of [0, e, -e]) if (Math.abs(u - c) < vd) { vd = Math.abs(u - c); v = c; } at = [B.mid[0] + B.tan[0] * v, B.mid[1] + B.tan[1] * v]; } }
-    else if (!B.straight) for (const c of xf(geo(B.o).cs, mat(B.o))) for (const n of c.n) if (dist(n, at) < px(10)) at = [n[0], n[1]];
-    const gap = K.gap + sw(B.o) + sw(o) * k, to = [at[0] + B.n[0] * gap, at[1] + B.n[1] * gap]; M.transform(snap, { pivot: a0, d, s: k, t: [to[0] - a0[0], to[1] - a0[1]] }); last = { to, k }; dirty = true; emit('num');
+    if (both) { if (K.size) at = B.mid; else { const u = (B.p[0] - B.mid[0]) * B.tan[0] + (B.p[1] - B.mid[1]) * B.tan[1], e = (B.len - A.len) / 2; let v = u, vd = px(14); if (ctrl(ev)) vd = Infinity; for (const c of [0, e, -e]) if (Math.abs(u - c) < vd) { vd = Math.abs(u - c); v = c; } at = [B.mid[0] + B.tan[0] * v, B.mid[1] + B.tan[1] * v]; } }
+    else if (!B.straight && !B.end) for (const c of xf(geo(B.o).cs, mat(B.o))) for (const n of c.n) if (dist(n, at) < px(10)) at = [n[0], n[1]];
+    const gap = K.gap + (B.end || A.end ? 0 : sw(B.o) + sw(o) * k), to = [at[0] + B.n[0] * gap, at[1] + B.n[1] * gap]; M.transform(snap, { pivot: a0, d, s: k, t: [to[0] - a0[0], to[1] - a0[1]] }); last = { to, k }; dirty = true; emit('num');
   }, draw() { if (B) drawEdge({ p: B.p, seg: B.seg }); if (go) badge([scr(frame(s).c)[0], scr(frame(s).c)[1]], degText(frame(s).r)); },
     up() {
       if (!go) return; if (!B) { commit(); return; }
-      if (K.mold && A.straight && !B.straight && K.turn && K.gap === 0 && s.length === 1 && B.polys[0].c) { // push in until the whole edge touches, then trim to the curve
-        const L = A.len * last.k, off = sw(B.o); let deep = 0; for (let i = 0; i <= 20; i++) { const u = (i / 20 - .5) * L * .98, a = [last.to[0] + B.tan[0] * u, last.to[1] + B.tan[1] * u], b = [a[0] - B.n[0] * L * 1.5, a[1] - B.n[1] * L * 1.5]; let m = 2; for (const P of B.polys) for (let j = 0; j + 1 < P.pts.length; j++) { const t = M.cross(a, b, P.pts[j], P.pts[j + 1]); if (t >= 0 && t < m) m = t; } if (m < 2) deep = Math.max(deep, m * L * 1.5 - off); }
+      if (K.mold && A.straight && !B.straight && !B.end && K.turn && K.gap === 0 && s.length === 1 && B.closed) { // push in until the whole edge touches, then trim to the curve
+        const L = A.len * last.k, off = sw(B.o); let deep = 0; const BP = B.polys; for (let i = 0; i <= 20; i++) { const u = (i / 20 - .5) * L * .98, a = [last.to[0] + B.tan[0] * u, last.to[1] + B.tan[1] * u], b = [a[0] - B.n[0] * L * 1.5, a[1] - B.n[1] * L * 1.5]; let m = 2; for (const P of BP) for (let j = 0; j + 1 < P.pts.length; j++) { const t = M.cross(a, b, P.pts[j], P.pts[j + 1]); if (t >= 0 && t < m) m = t; } if (m < 2) deep = Math.max(deep, m * L * 1.5 - off); }
         if (deep > .05) { o.x -= B.n[0] * deep; o.y -= B.n[1] * deep; let k = geo(B.o).solid; if (B.o.stroke.on && !M.isLine(B.o)) k = G.union(k, G.outline(geo(B.o).cs, B.o.stroke.w)); M.erase(xf(k, mat(B.o)), [o]); }
       }
-      if (K.fuse) { if (!byId(o.id)) return commit(); M.fuse('union', [B.o, ...s.filter(q => byId(q.id))]); } else { commit(); sound('snap'); } emit('sel');
+      if (K.fuse && A.end && B.end && o.k === 'line' && B.o.k === 'line' && s.length === 1) { // two lines become one line
+        const t = B.o, x = o.pts.map(q => ap(mat(o), q)), y = t.pts.map(q => ap(mat(t), q)); if (A.end === 2) x.reverse(); if (B.end === 1) y.reverse();
+        t.pts = [...y, ...x.slice(1)].map(q => ap(inv(mat(t)), q)); const gone = [o]; if (!o.tw || !t.tw) {
+          const end = y[y.length - 1]; let more = null; for (const q of Mir.twins(o)) { const b = o.tf ^ q.tf, f = v => Mir.flipPt(v, b, o.tc); if (!more && dist(f(end), y[0]) < 1) { more = x.slice(1).map(f).reverse(); gone.push(q); } else M.noTwin(q); } // the mirrored line joins the other end
+          if (more) t.pts = [...more.map(q => ap(inv(mat(t)), q)), ...t.pts]; M.noTwin(t); gone.forEach(M.noTwin);
+        } S.doc.objs = S.doc.objs.filter(q => !gone.includes(q)); M.recentre(t); S.sel = [t.id]; commit(); sound('fuse'); emit('sel'); return;
+      }
+      if (K.fuse) { if (!byId(o.id)) return commit(); emit('live'); M.fuse('union', [B.o, ...s.filter(q => byId(q.id))]); } else { commit(); sound('snap'); } emit('sel');
     } };
 }
 
@@ -257,7 +344,7 @@ function connectDown(p) {
 function pullPts(o, u) { const m = mat(o), L = dist(u.b, u.t) || 1, nx = -(u.t[1] - u.b[1]) / L, ny = (u.t[0] - u.b[0]) / L; return { b: ap(m, u.b), t: ap(m, u.t), w1: ap(m, [u.b[0] + nx * u.w / 2, u.b[1] + ny * u.w / 2]), w2: ap(m, [u.b[0] - nx * u.w / 2, u.b[1] - ny * u.w / 2]) }; }
 function drawPulls(o) {
   if (!o) return; trace(o, C.acc, 1.5);
-  (o.pulls || []).forEach((u, i) => { const q = pullPts(o, u), on = i === S.pullSel, b = scr(q.b), t = scr(q.t); ux.lineWidth = on ? 3 : 1.5; ux.strokeStyle = on ? C.ink : C.acc; line([b, t]); ux.stroke(); if (on) { line([scr(q.w1), scr(q.w2)]); ux.stroke(); dot(scr(q.w1), 6, C.ink, C.panel); dot(scr(q.w2), 6, C.ink, C.panel); } dot(b, 5, C.panel, C.acc); dot(t, on ? 10 : 7, C.acc, on ? C.ink : C.accInk); if (on) badge([t[0], t[1] - 30], `${Math.round(dist(u.b, u.t))} long`); });
+  (o.pulls || []).forEach((u, i) => { const q = pullPts(o, u), on = i === S.pullSel, b = scr(q.b), t = scr(q.t); ux.lineWidth = on ? 3 : 1.5; ux.strokeStyle = on ? C.ink : C.acc; line([b, t]); ux.stroke(); if (on) { line([scr(q.w1), scr(q.w2)]); ux.stroke(); knobDot(scr(q.w1), 6, C.ink, C.panel); knobDot(scr(q.w2), 6, C.ink, C.panel); } knobDot(b, 5, C.panel, C.acc); knobDot(t, on ? 10 : 7, C.acc, on ? C.ink : C.accInk); if (on) badge([t[0], t[1] - 30], `${Math.round(dist(u.b, u.t))} long`); });
 }
 function pullDown(p) {
   let o = selected()[0]; if (S.sel.length > 1) o = null;
@@ -266,52 +353,79 @@ function pullDown(p) {
   if (S.sel.length !== 1 || S.sel[0] !== h.id) { S.sel = [h.id]; S.pullSel = -1; emit('sel'); } o = h;
   return pullDrag(o, -1, 't', p);
 }
+const bases = o => geo(o).base.flatMap(c => Array.from({ length: G.segCount(c) }, (_, i) => { const s = G.seg(c, i); return [[s[0], s[1]], G.at(s, .25), G.at(s, .5), G.at(s, .75)]; }).flat()); // Ctrl: corners, middles and quarters of each edge
+const neatBase = (o, q) => bases(o).reduce((a, b) => dist(b, q) < dist(a, q) ? b : a);
+function away(o, b) { const n = G.nearest(geo(o).basePolys, b), k = Math.min(2, G.polyLen(n.P) * .02), u = G.walk(n.P, n.i, n.u, -k), v = G.walk(n.P, n.i, n.u, k); return deg(Math.atan2(u[0] - v[0], v[1] - u[1])); } // straight out from the edge, or down the middle of a corner
 function pullDrag(o, i, what, p) {
-  S.pullSel = i; emit('ui'); let go = i >= 0; if (go) goLive([o]); const K = S.pull;
-  return { move(q) {
+  const cen = i < 0 && Mir.centred(o); S.pullSel = i; emit('ui'); let go = i >= 0; if (go) goLive([o]); const K = S.pull;
+  return { move(q, e) {
     if (!go) { // first real movement: plant the new pull-out
       if (dist(p, q) < px(6)) return; go = true; if (M.isLine(o)) M.lineToShape(o); let l = ap(inv(mat(o)), p), n = G.nearest(geo(o).polys, l); if (o.pulls?.length && G.nearest(geo(o).basePolys, [n.x, n.y]).d > 1) { M.toPath(o); n = G.nearest(geo(o).polys, ap(inv(mat(o)), p)); }
-      o.pulls = [...(o.pulls || []), { b: [n.x, n.y], t: [n.x, n.y], w: K.width, kind: K.kind, n: K.copies, m: K.mirror }]; S.pullSel = i = o.pulls.length - 1; goLive([o]); emit('sel'); S.pullSel = i; emit('ui');
+      const b = ctrl(e) ? neatBase(o, [n.x, n.y]) : [n.x, n.y]; o.pulls = [...(o.pulls || []), { b, t: b, w: ctrl(e) ? Math.max(TEN, step(K.width, TEN)) : K.width, kind: K.kind, n: K.copies, m: cen ? Mir.mode() : K.mirror, ...(cen && o.r ? { mr: o.r } : {}) }]; S.pullSel = i = o.pulls.length - 1; goLive([o]); emit('sel'); S.pullSel = i; emit('ui');
     }
     const l = ap(inv(mat(o)), q), u = { ...o.pulls[i] };
-    if (what === 't') u.t = l; else if (what === 'w') { const L = dist(u.b, u.t) || 1; u.w = K.width = Math.max(2, Math.round(2 * Math.abs((l[0] - u.b[0]) * -(u.t[1] - u.b[1]) + (l[1] - u.b[1]) * (u.t[0] - u.b[0])) / L)); emit('ui'); } else { const n = G.nearest(geo(o).basePolys, l), d = [u.t[0] - u.b[0], u.t[1] - u.b[1]]; u.b = [n.x, n.y]; u.t = [n.x + d[0], n.y + d[1]]; }
+    if (what === 't') { u.t = l; if (ctrl(e)) { const a0 = away(o, u.b), L = step(dist(u.b, l), TEN), a = rad(a0 + step(deg(Math.atan2(l[1] - u.b[1], l[0] - u.b[0])) - a0, 15)); u.t = [u.b[0] + Math.cos(a) * L, u.b[1] + Math.sin(a) * L]; } } else if (what === 'w') { const L = dist(u.b, u.t) || 1; u.w = K.width = Math.max(ctrl(e) ? TEN : 2, step(2 * Math.abs((l[0] - u.b[0]) * -(u.t[1] - u.b[1]) + (l[1] - u.b[1]) * (u.t[0] - u.b[0])) / L, ctrl(e) ? TEN : 1)); emit('ui'); } else { const n = G.nearest(geo(o).basePolys, l), d = [u.t[0] - u.b[0], u.t[1] - u.b[1]], b = ctrl(e) ? neatBase(o, l) : [n.x, n.y]; u.b = b; u.t = [b[0] + d[0], b[1] + d[1]]; }
     o.pulls = o.pulls.map((v, j) => j === i ? u : v); touch(o); dirty = true; emit('num');
   }, up() { if (!go) return; if (what === 't' && dist(o.pulls[i].b, o.pulls[i].t) < px(5)) { o.pulls = o.pulls.filter((_, j) => j !== i); S.pullSel = -1; touch(o); } commit(); emit('ui'); sound('snap'); } };
 }
 
+// ---------- particle spawners: click to add, drag to move, click again to remove ----------
+const spawnAt = (o, p) => (o?.parts.at || []).findIndex(a => dist(ap(mat(o), a), p) < px(13));
+function drawSpawns(o) { if (!o) return; trace(o, C.acc, 1.5); for (const a of o.parts.at || []) { const p = scr(ap(mat(o), a)); knobDot(p, 8, C.acc, C.ink); dot(p, 13, null, C.acc, 1.5); } }
+function spawnDown(p) {
+  const o = selected()[0]; if (!o) { const h = hit(p); if (h) M.select([h.id]); return null; } let i = spawnAt(o, p), go = false; const old = i >= 0;
+  const put = q => { const at = [...(o.parts.at || [])]; if (i < 0) i = at.length; at[i] = ap(inv(mat(o)), q); o.parts = { ...o.parts, on: true, from: 'custom', at }; dirty = true; }; if (!old) { put(p); sound('pick'); }
+  return { move(q) { if (!go && dist(p, q) < px(4)) return; if (!go) goLive([o]); go = true; put(q); hot = { p: scr(q), t: 0 }; }, up() { if (old && !go) { o.parts = { ...o.parts, at: o.parts.at.filter((_, j) => j !== i) }; sound('erase'); } commit(); emit('ui'); } };
+}
+
 // ---------- mouse ----------
-const DOWN = { select: selectDown, nodes: nodeDown, shape: shapeDown, line: lineDown, eraser: eraserDown, text: textDown, paint: paintDown, connect: connectDown, pull: pullDown };
-export function setTool(t) { if (drag) return; S.tool = t; S.nodeSel = null; S.pullSel = -1; hover = null; if (t === 'nodes' && S.sel.length > 1) S.sel = []; emit('tool'); emit('sel'); cursor(); redraw(); }
+const DOWN = { select: selectDown, nodes: nodeDown, shape: shapeDown, line: lineDown, eraser: eraserDown, text: textDown, paint: paintDown, connect: connectDown, pull: pullDown, spawn: spawnDown };
+export function setTool(t) { if (drag) return; S.tool = t; S.nodeSel = null; S.pullSel = -1; hover = hot = null; if (t === 'nodes' && S.sel.length > 1) S.sel = []; emit('tool'); emit('sel'); cursor(); redrawUI(); }
+let hoverKey = '';
 function hoverAt(p) {
-  hover = null; let c = 'default'; const m = scr(p);
+  hover = null; let c = 'default', spot = null; const m = scr(p), o1 = S.sel.length === 1 ? selected()[0] : null;
   if (S.tool === 'select') {
-    const s = selected(); if (s.length && !s.every(o => o.lock)) { const h = handles(frame(s)); if (dist(m, h.rot) < 17) c = 'grab'; else { const k = h.list.find(k => dist(m, k.p) < 16); if (k) c = arrowCursor(k.a); } }
+    const s = selected(); if (s.length && !s.every(o => o.lock)) { const k = knobAt(m, frame(s)); if (k) { c = k.turn ? 'grab' : arrowCursor(k.a); spot = k.p; } }
     if (c === 'default') { const o = hit(p); if (o) { hover = { o }; c = 'move'; } }
-  } else if (S.tool === 'connect') { const o = hitNear(p); if (o) { const e = edgeOf(o, p); hover = { o, edge: { p: e.straight ? e.mid : e.p, seg: e.seg } }; c = 'grab'; } }
-  else if (S.tool === 'pull') { const o = hitNear(p); if (o) { const e = edgeOf(o, p); hover = { o, edge: { p: e.p } }; } c = 'crosshair'; }
+  } else if (S.tool === 'connect') { const o = hitNear(p), e = o && edgeOf(o, p, 1e9); if (e) { hover = { o, edge: { p: e.straight ? e.mid : e.p, seg: e.seg } }; c = 'grab'; } }
+  else if (S.tool === 'pull') {
+    for (const [i, u] of (o1?.pulls || []).entries()) { const q = pullPts(o1, u); for (const k of i === S.pullSel ? ['b', 'w1', 'w2', 't'] : ['b', 't']) if (dist(q[k], p) < px(k === 'b' ? 9 : 13)) spot = scr(q[k]); }
+    const o = spot ? null : hitNear(p), e = o && edgeOf(o, p); if (e) hover = { o, edge: { p: e.p } }; c = spot ? 'grab' : 'crosshair';
+  }
   else if (S.tool === 'paint') { const o = hit(p); hover = { o, ring: p, r: 11, color: S.brush[S.paintTab].color || S.brush.fill.a }; c = 'none'; }
   else if (S.tool === 'eraser') { hover = { ring: p, r: Math.max(2, S.eraser.w * S.view.z / 2), color: C.bad }; c = 'crosshair'; }
-  else if (S.tool === 'line') { const q = stick(p); if (q) hover = { edge: { p: q } }; c = 'crosshair'; }
-  else if (S.tool === 'nodes') { const o = hit(p); if (o) hover = { o }; }
+  else if (S.tool === 'line') { const k = o1?.k === 'line' && dotAt(o1, ap(inv(mat(o1)), p)); c = 'crosshair'; if (k) { spot = scr(ap(mat(o1), k.p)); c = 'grab'; } else { const q = stick(p); if (q) hover = { edge: { p: q } }; } }
+  else if (S.tool === 'nodes') { const k = o1 && !o1.lock && dotAt(o1, ap(inv(mat(o1)), p)); if (k) { spot = scr(ap(mat(o1), k.p)); c = 'grab'; } else { const o = hit(p); if (o) hover = { o }; } }
+  else if (S.tool === 'spawn') { const i = spawnAt(o1, p); if (i >= 0) { spot = scr(ap(mat(o1), o1.parts.at[i])); c = 'grab'; } else c = 'crosshair'; }
   else c = S.tool === 'text' ? 'text' : 'crosshair';
-  ui.style.cursor = space ? 'grab' : c;
+  if (!spot) hot = null; else if (!hot || dist(hot.p, spot) > 1.5) hot = { p: spot, t: performance.now() };
+  if (space) c = S.tool === 'select' && spot ? c : 'grab'; if (ui.style.cursor !== c) ui.style.cursor = c;
+  const k = `${hover?.o?.id}|${hover?.edge?.p}|${hover?.ring}|${hot?.p}`; if (k !== hoverKey) { hoverKey = k; redrawUI(); } // nothing new under the mouse: nothing to draw
 }
 const cursor = () => { ui.style.cursor = space ? 'grab' : S.tool === 'select' ? 'default' : 'crosshair'; };
 export const busy = () => !!drag;
+let size = () => { }; export const resizeStage = () => size();
+const guard = f => e => { try { f(e); } catch (err) { console.error(err); drag = null; guides = []; endLive(); M.giveUp(); toast('That did not work, so it was put back.'); redraw(); } }; // a mistake in a tool puts the drawing back instead of breaking the app
+const nudge = guard(e => { if (!drag || !lastMove || drag.raw) return; drag.move(lastMove, { ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, clientX: lastMove.x, clientY: lastMove.y }); Mir.live(drag.settle); redrawUI(); }); // Ctrl or Space pressed while the mouse holds still
 export function initStage() {
-  art = document.getElementById('art'); ui = document.getElementById('ui'); ax = art.getContext('2d', { alpha: false }); ux = ui.getContext('2d');
-  const box = ui.parentElement; new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight, first = !W; D = window.devicePixelRatio || 1; if (!w || !h) return; const fitted = S.doc && !first; const c = fitted ? viewCentre() : null; W = w; H = h; for (const k of [art, ui]) { k.width = Math.round(W * D); k.height = Math.round(H * D); k.style.width = W + 'px'; k.style.height = H + 'px'; } cache = null; if (!S.doc) return; if (first || needFit) { needFit = false; fitPage(); } else { S.view.x = W / 2 - c[0] * S.view.z; S.view.y = H / 2 - c[1] * S.view.z; } dirty = uiDirty = true; awake = false; tick(performance.now()); }).observe(box);
-  ui.addEventListener('pointerdown', e => {
-    document.activeElement?.blur?.(); if (drag) return; ui.setPointerCapture(e.pointerId); const p = toWorld(e);
-    if (e.button === 1 || space || e.button === 2) { const v = { ...S.view }, x = e.clientX, y = e.clientY; drag = { pan: true, cursor: 'grabbing', raw(ev) { S.view = { z: v.z, x: v.x + ev.clientX - x, y: v.y + ev.clientY - y }; dirty = true; emit('zoom'); }, up() { } }; ui.style.cursor = 'grabbing'; e.preventDefault(); return; }
-    if (e.button) return; drag = DOWN[S.tool](p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; redraw();
-  });
-  ui.addEventListener('pointermove', e => { const p = toWorld(e); if (drag) { if (drag.raw) drag.raw(e); else drag.move(p, e); } else hoverAt(p); redrawUI(); });
-  const end = e => { if (!drag) return; const d = drag; drag = null; guides = []; endLive(); d.up(); redraw(); if (e.type === 'pointerup') hoverAt(toWorld(e)); };
-  ui.addEventListener('pointerup', end); ui.addEventListener('pointercancel', end); ui.addEventListener('pointerleave', () => { hover = null; redrawUI(); }); ui.addEventListener('contextmenu', e => e.preventDefault());
+  art = document.getElementById('art'); ui = document.getElementById('ui'); ax = art.getContext('2d', { alpha: false }); ux = ui.getContext('2d'); initFx(); const box = ui.parentElement, all = [art, ui, document.getElementById('fx')];
+  for (const c of [art, ui]) c.addEventListener('contextrestored', () => { forget(); plan = snap = checker = null; redraw(); }); // the graphics card restarted: draw everything again
+  size = () => {
+    const w = box.clientWidth, h = box.clientHeight, first = !W, d = window.devicePixelRatio || 1; D = set.fast ? Math.min(1, d) : d; if (!w || !h) return; const c = S.doc && !first ? viewCentre() : null; W = w; H = h;
+    for (const k of [art, ui]) { const a = Math.round(W * D), b = Math.round(H * D); if (k.width !== a || k.height !== b) { k.width = a; k.height = b; } } for (const k of all) { k.style.width = W + 'px'; k.style.height = H + 'px'; } plan = snap = null; if (!S.doc) return;
+    if (first || needFit) { needFit = false; fitPage(); } else { S.view.x = W / 2 - c[0] * S.view.z; S.view.y = H / 2 - c[1] * S.view.z; } dirty = uiDirty = true; awake = false; tick(performance.now());
+  }; new ResizeObserver(size).observe(box);
+  ui.addEventListener('pointerdown', guard(e => {
+    document.activeElement?.blur?.(); if (drag) return; ui.setPointerCapture(e.pointerId); const p = toWorld(e), s = selected(), grip = S.tool === 'shape' || (S.tool === 'select' && s.length && !s.every(o => o.lock) && knobAt(scr(p), frame(s))); lastMove = null;
+    if (e.button === 1 || (space && !grip) || e.button === 2) { const v = { ...S.view }, x = e.clientX, y = e.clientY; drag = { pan: true, cursor: 'grabbing', raw(ev) { gesture(); S.view = { z: v.z, x: v.x + ev.clientX - x, y: v.y + ev.clientY - y }; dirty = true; emit('zoom'); }, up() { } }; ui.style.cursor = 'grabbing'; e.preventDefault(); return; }
+    if (e.button) return; drag = DOWN[S.tool](p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; redrawUI();
+  }));
+  ui.addEventListener('pointermove', guard(e => { const p = toWorld(e); if (!drag) return hoverAt(p); if (drag.raw) drag.raw(e); else { lastMove = Object.assign(p, { x: e.clientX, y: e.clientY }); drag.move(p, e); Mir.live(drag.settle); } redrawUI(); }));
+  const end = guard(e => { if (!drag) return; const d = drag, was = live; drag = null; guides = []; endLive(); d.up(); if (was || d.pan) redraw(); else redrawUI(); if (e.type === 'pointerup') hoverAt(toWorld(e)); });
+  ui.addEventListener('pointerup', end); ui.addEventListener('pointercancel', end); ui.addEventListener('pointerleave', () => { if (drag) return; hover = hot = null; hoverKey = ''; redrawUI(); }); ui.addEventListener('contextmenu', e => e.preventDefault());
   ui.addEventListener('wheel', e => { e.preventDefault(); if (drag && !drag.pan) return; const b = ui.getBoundingClientRect(); zoomBy(Math.pow(1.0016, -e.deltaY), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
   ui.addEventListener('dblclick', e => { if (S.tool !== 'select') return; const o = hit(toWorld(e)); if (!o) return; if (o.g && S.sel.length > 1) { S.sel = [o.id]; emit('sel'); redraw(); } else if (o.k === 'text') emit('editText'); else setTool('nodes'); });
-  addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { space = true; if (!drag) ui.style.cursor = 'grab'; e.preventDefault(); } }); addEventListener('keyup', e => { if (e.code === 'Space') { space = false; cursor(); } }); addEventListener('blur', () => { space = false; });
-  document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redraw); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase'));
+  addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (e.key === 'Control' && !e.repeat) nudge(e); }); addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (e.key === 'Control') nudge(e); }); addEventListener('blur', () => { space = false; });
+  document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase'));
 }
 let needFit = false; export const fitSoon = () => { if (W && ui.parentElement.clientWidth) fitPage(); else needFit = true; };
