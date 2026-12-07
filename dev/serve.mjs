@@ -1,0 +1,4 @@
+// Small preview server for developing the UI in a browser: node dev/serve.mjs
+import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { join, normalize, extname } from 'node:path';
+const root = join(import.meta.dirname, '../ui'), T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+createServer(async (q, r) => { const p = normalize('.' + decodeURIComponent(new URL(q.url.replace(/^[/]$/, '/index.html'), 'http://x').pathname)); try { if (p.startsWith('..')) throw 0; const b = await readFile(join(root, p)); r.writeHead(200, { 'content-type': T[extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(4173, '127.0.0.1');

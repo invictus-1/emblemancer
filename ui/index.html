@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emblemancer</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/pathkit.js" defer></script>
+<script src="vendor/opentype.min.js" defer></script>
+<script src="js/main.js" type="module"></script>
+</head>
+<body class="home">
+<div id="home"></div>
+<div id="app">
+  <header id="top"></header>
+  <div id="opts"></div>
+  <nav id="rail" aria-label="Tools"></nav>
+  <main id="stage"><canvas id="art"></canvas><canvas id="ui"></canvas></main>
+  <aside id="side"><section id="props"></section><section id="layers"></section></aside>
+  <footer id="foot"><span id="hint"></span><span id="read"></span></footer>
+</div>
+<div id="pop" hidden></div>
+<div id="toast" role="status"></div>
+</body>
+</html>

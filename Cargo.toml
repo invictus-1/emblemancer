@@ -1,0 +1,29 @@
+[package]
+name = "emblemancer"
+version = "1.0.0"
+edition = "2021"
+description = "A fast, simple emblem and logo maker"
+publish = false
+
+[[bin]]
+name = "Emblemancer"
+path = "src/main.rs"
+
+[dependencies]
+dirs = "6"
+include_dir = "0.7"
+serde_json = "1"
+sha2 = "0.10"
+tao = "0.38"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+wry = "0.58"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
