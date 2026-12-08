@@ -1,6 +1,6 @@
 // Small shows for the buttons: every icon has three animations, and particle buttons burst into their own particles. The button itself has always already done its work.
-import { hash, RARE } from './rare.js';
-import { drawParts, sinkOn, tiny } from './parts.js';
+import { hash } from './rare.js';
+import { drawParts, sinkOn, tiny, surprise } from './parts.js';
 import { set } from './settings.js';
 
 // ---------- icon animations ----------
@@ -47,10 +47,10 @@ export function burst(el, kinds, c, c2, big = 1) { // a real puff of that partic
   if (!set.motion || !el?.isConnected) return; const b = el.getBoundingClientRect(), m = 120 * big, w = b.width + m * 2, h = b.height + m * 2, D = set.fast ? 1 : Math.min(1.5, devicePixelRatio); if (shows.size > 2) shows.values().next().value.end();
   const cv = document.createElement('canvas'); cv.width = w * D; cv.height = h * D; cv.className = 'burst'; cv.style.cssText = `left:${b.left - m}px;top:${b.top - m}px;width:${w}px;height:${h}px`; document.body.append(cv);
   const n = 44, per = (b.width + b.height) * 2, spots = Array.from({ length: n }, (_, i) => { let u = i / n * per; const X = m, Y = m, W = b.width, H = b.height; if (u < W) return [X + u, Y, 0, -1, 0]; u -= W; if (u < H) return [X + W, Y + u, 1, 0, 0]; u -= H; if (u < W) return [X + W - u, Y + H, 0, 1, 0]; return [X, Y + H - (u - W), -1, 0, 0]; });
-  const l = kinds.map((k, i) => tiny(k, c, c2, spots, { count: Math.round(46 / kinds.length) + 8, size: 15, v: 1.3, shut: true, seed: ++turn + i })), x = cv.getContext('2d'), t0 = performance.now(), T = 5 + Math.random() * 40, rare = hash(turn, 5) < .14, ms = rare ? 1700 : 950; let last = 0;
+  const l = kinds.map((k, i) => tiny(k.split(':')[0], c, c2, spots, { count: Math.round(46 / kinds.length) + 8, size: 15, v: 1.3, shut: true, type: +k.split(':')[1] || 1, seed: ++turn + i })), x = cv.getContext('2d'), t0 = performance.now(), T = 5 + Math.random() * 40, rare = hash(turn, 5) < .14, ms = rare ? 1700 : 950; let last = 0;
   const show = { end() { shows.delete(show); cv.remove(); } }; shows.add(show);
   const frame = () => {
     if (!shows.has(show)) return; const a = (performance.now() - t0) / ms; if (a >= 1) return show.end(); requestAnimationFrame(frame); const now = performance.now(); if (now - last < (set.fast ? 30 : 13)) return; last = now; x.setTransform(D, 0, 0, D, 0, 0); x.clearRect(0, 0, w, h); const al = Math.min(1, a * 9) * Math.min(1, (1 - a) * 2.2);
-    for (const q of l) { q.spread = (14 + 62 * (1 - (1 - a) ** 3)) * big; drawParts(x, q, T + a * 1.4, al); } if (rare) sinkOn(x, s => RARE[kinds[0]]({ s, q: l[0], t: T + a * 2, x: w / 2, y: h / 2, r: 40, a, e: Math.min(1, a * 7, (1 - a) * 5), c, c2, n: turn % 90 })); // now and then, a rare one
+    for (const q of l) { q.spread = (14 + 62 * (1 - (1 - a) ** 3)) * big; drawParts(x, q, T + a * 1.4, al); } if (rare) sinkOn(x, s => surprise(l[0].kind, l[0].type)({ s, q: l[0], t: T + a * 2, x: w / 2, y: h / 2, r: 40, a, e: Math.min(1, a * 7, (1 - a) * 5), c, c2, n: turn % 90 })); // now and then, a rare one
   }; requestAnimationFrame(frame);
 }

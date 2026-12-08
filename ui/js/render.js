@@ -78,7 +78,7 @@ function specOf(o, p) {
   else if (from === 'inside') { if (!g.deep) { g.deep = []; for (let i = 0; i < 900 && g.deep.length < 110; i++) { const x = lerp(g.b.x0, g.b.x1, rnd(i, 1)), y = lerp(g.b.y0, g.b.y1, rnd(i, 2)); if (G.inside(g.polys, [x, y])) g.deep.push(ray(x, y)); } } spots = g.deep.length ? to(g.deep) : null; }
   const edge = to(edgeSpots(g)); for (const s of edge) { b.x0 = Math.min(b.x0, s[0]); b.y0 = Math.min(b.y0, s[1]); b.x1 = Math.max(b.x1, s[0]); b.y1 = Math.max(b.y1, s[1]); }
   const w = b.x1 - b.x0, h = b.y1 - b.y0; if (!spots) { const k = { top: s => s[1] < b.y0 + h * .3, bottom: s => s[1] > b.y1 - h * .3, left: s => s[0] < b.x0 + w * .3, right: s => s[0] > b.x1 - w * .3 }[from]; spots = k ? edge.filter(k) : edge; if (!spots.length) spots = edge; }
-  return { flip: f ? [fx, 0, 0, fy, T[0], T[1]] : null, kind: KINDS[p.kind] ? p.kind : 'embers', back: !!p.back, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
+  return { flip: f ? [fx, 0, 0, fy, T[0], T[1]] : null, kind: KINDS[p.kind] ? p.kind : 'embers', type: p.type === 2 ? 2 : 1, back: !!p.back, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
 }
 
 // ---------- one object ----------
@@ -143,7 +143,7 @@ export function toSVG({ bg, box }) {
 }
 // The area one object covers, including glow. The second one is how far its particles can fly.
 export function ink(o) { const b = worldBox(o), m = (o.stroke.on ? o.stroke.w / 2 : 0) + 2 + Math.max(o.glow.on ? o.glow.size * 1.7 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur * 1.7 : 0); return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
-export function reach(o) { const b = worldBox(o), w = b.x1 - b.x0, h = b.y1 - b.y0, m = Math.max(...[o.parts, ...mixed(o.parts)].map(p => (['orbit', 'vortex'].includes(p.form) || ['occult', 'void', 'magic'].includes(p.kind) ? Math.max(0, Math.hypot(w, h) * .45 - Math.min(w, h) / 2) : 0) + p.spread * 1.35 + p.size * 4)); return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
+export function reach(o) { const b = worldBox(o), w = b.x1 - b.x0, h = b.y1 - b.y0, m = Math.max(...[o.parts, ...mixed(o.parts)].map(p => (['orbit', 'vortex'].includes(p.form) || ['occult', 'void', 'magic', 'ghosts'].includes(p.kind) ? Math.max(0, Math.hypot(w, h) * .45 - Math.min(w, h) / 2) : 0) + p.spread * 1.35 + p.size * 4)); return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
 export function inkBox() { // everything, including glow
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const o of S.doc.objs) { if (o.hide || o.ref) continue; const b = G.bounds(G.xf(geo(o).cs, mat(o))), m = (o.stroke.on ? o.stroke.w / 2 : 0) + Math.max(o.glow.on ? o.glow.size * 1.2 : 0, o.shadow.on ? o.shadow.dist + o.shadow.blur : 0, o.parts.on ? b.x0 - reach(o).x0 - o.parts.size * 3 : 0); x0 = Math.min(x0, b.x0 - m); y0 = Math.min(y0, b.y0 - m); x1 = Math.max(x1, b.x1 + m); y1 = Math.max(y1, b.y1 + m); }

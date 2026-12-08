@@ -5,10 +5,10 @@ import * as G from './geom.js';
 import { loadFont, FONTS } from './shapes.js';
 import { drawPage, toSVG, inkBox, STILL, pictureLoaded, bake } from './render.js';
 import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings } from './settings.js';
-import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw } from './stage.js';
+import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw, calm } from './stage.js';
 import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror } from './panels.js';
 import { build } from './presets.js';
-import { initWorld, world, play } from './pets.js';
+import { initWorld, world, play, nextPet } from './pets.js';
 import { choose, readPicture, pictureShape } from './import.js';
 
 const $ = s => document.querySelector(s), home = $('#shelf');
@@ -52,7 +52,7 @@ addEventListener('pagehide', () => save()); document.addEventListener('visibilit
 
 // ---------- documents ----------
 const fresh = (w, ht, name) => ({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, w, h: ht, bg: '#0b0f0c', objs: [], imgs: {}, t: Date.now() });
-function show(d) { closePop(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); world(); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
+function show(d) { closePop(); calm(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); world(); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
 function create(w, ht, name, f) { const d = fresh(w, ht, name); show(d); if (f) { const o = build(f); S.doc.objs.push(...o); commit(); refresh(); fitPage(); } else emit('changed'); sound('place'); }
 async function open(id) { const t = await kv.get('doc/' + id); if (!t) return toast('That art could not be found.'); show(JSON.parse(t)); label('Saved'); }
 async function goHome() { if (busy()) return; if (!await saveAll()) return toast('Your art is not saved yet, so it stays open. Try again in a moment.'); await settled(1500); if (busy() || unsaved) return; sessionStorage.removeItem('open'); document.body.classList.add('home'); closePop(); redraw(); gallery(); world(); }
@@ -72,7 +72,7 @@ async function gallery() {
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
 document.addEventListener('theme', () => { if (document.body.classList.contains('home')) { gallery(); world(); } });
-$('#unplay').addEventListener('click', () => play(false)); document.addEventListener('crown', e => toast(`${e.detail} loves you. It wears a crown now!`));
+$('#unplay').addEventListener('click', () => play(false)); $('#nextpet').addEventListener('click', () => { sound('tick'); nextPet(); }); document.addEventListener('crown', () => toast('10 times! The pets of this theme wear crowns now.'));
 
 // ---------- export ----------
 const clean = n => n.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 80) || 'Art';

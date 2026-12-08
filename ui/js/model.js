@@ -146,10 +146,12 @@ export function scaleObj(o, sx, sy, styles) {
 }
 const moveSpawns = (o, f) => { if (o.parts.at?.length) o.parts = { ...o.parts, at: o.parts.at.map(f) }; }; // particle spawners stay glued to the shape
 export const near90 = d => { const q = ((d % 90) + 90) % 90; return q < .05 || q > 89.95; };
+// Several loose shapes at different angles have no angle of their own, so the angle they were turned to together is remembered here. Undo finds the old one again.
+const TILT = new Map(), tiltKey = objs => objs.map(o => o.id + ':' + Math.round(normDeg(o.r) * 20)).sort().join(), loose = objs => objs.length > 1 && !(objs[0].g && objs.every(o => o.g === objs[0].g)) && objs.some(o => Math.abs(normDeg(o.r) - normDeg(objs[0].r)) >= .05);
 export function frame(objs = selected()) { // the selection box, turned the same way as the objects
   if (!objs.length) return null;
   const one = objs.length === 1, a = objs[0];
-  const r = one ? a.r : a.g && objs.every(o => o.g === a.g) ? (a.gr || 0) : objs.every(o => Math.abs(normDeg(o.r) - normDeg(a.r)) < .05) ? a.r : 0;
+  const r = one ? a.r : a.g && objs.every(o => o.g === a.g) ? (a.gr || 0) : objs.every(o => Math.abs(normDeg(o.r) - normDeg(a.r)) < .05) ? a.r : TILT.get(tiltKey(objs)) || 0;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; const M = trs(0, 0, -r);
   for (const o of objs) {
     const b = turned(o, one ? 0 : o.r - r), c = ap(M, [o.x, o.y]);
@@ -158,7 +160,7 @@ export function frame(objs = selected()) { // the selection box, turned the same
   return { r, w: x1 - x0, h: y1 - y0, c: ap(trs(0, 0, r), [(x0 + x1) / 2, (y0 + y1) / 2]), sides: one || objs.every(o => near90(o.r - r)), one };
 }
 const KEEP = ['x', 'y', 'r', 'gr', 'w', 'h', 'sx', 'sy', 'cs', 'pts', 'pulls', 'fill', 'stroke', 'glow', 'shadow', 'parts'];
-export const snapshot = objs => objs.map(o => { const s = { o }; for (const k of KEEP) s[k] = o[k]; return s; });
+export const snapshot = objs => { const l = objs.map(o => { const s = { o }; for (const k of KEEP) s[k] = o[k]; return s; }); if (loose(objs)) l.tilt = TILT.get(tiltKey(objs)) || 0; return l; };
 const restore = s => { for (const k of KEEP) if (s[k] === undefined) delete s.o[k]; else s.o[k] = s[k]; };
 // Move / turn / scale a snapshot around a point.
 export function transform(snap, { pivot = [0, 0], s = 1, d = 0, t = [0, 0], styles = true }) {
@@ -168,6 +170,7 @@ export function transform(snap, { pivot = [0, 0], s = 1, d = 0, t = [0, 0], styl
     const v = ap(M, [q.x - pivot[0], q.y - pivot[1]]);
     q.o.x = v[0] + pivot[0] + t[0]; q.o.y = v[1] + pivot[1] + t[1]; q.o.r = d ? normDeg(q.r + d) : q.r; if (q.o.g) q.o.gr = normDeg((q.gr || 0) + d);
   }
+  if (d && snap.tilt != null) { if (TILT.size > 4000) TILT.clear(); TILT.set(tiltKey(snap.map(q => q.o)), normDeg(snap.tilt + d)); }
 }
 // Resize from a handle. hx,hy ∈ {-1,0,1}; the opposite side stays perfectly still.
 export function resize(snap, f, hx, hy, sx, sy, styles) {

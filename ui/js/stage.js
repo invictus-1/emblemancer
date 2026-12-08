@@ -4,7 +4,7 @@ import { S, geo, mat, on, emit, toast, selected, byId, frame, touch, commit } fr
 import * as G from './geom.js';
 import { SHAPES } from './shapes.js';
 import { drawObj, STILL, spec, ink, reach, forget } from './render.js';
-import { drawParts } from './parts.js';
+import { drawParts, hush } from './parts.js';
 import * as Mir from './mirror.js';
 import { set, sound } from './settings.js';
 const { ap, inv, trs, xf, dist, clamp, rad, deg, normDeg } = G;
@@ -33,6 +33,7 @@ function page(ctx) { ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = C.bg; c
 function veil(ctx) { // fade anything outside the page
   const [x, y] = scr([0, 0]), w = S.doc.w * S.view.z, h = S.doc.h * S.view.z; ctx.setTransform(D, 0, 0, D, 0, 0); ctx.globalAlpha = .72; ctx.fillStyle = C.bg; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(x - .5, y - .5, w + 1, h + 1);
 }
+let quiet = 0; export const calm = () => { quiet = (performance.now() - t0) / 1000 + STILL + 5; hush(quiet); }; // call when an art is opened: no surprises for five seconds
 const clock = now => set.motion ? (now - t0) / 1000 + STILL : STILL;
 const safe = (x, o, z, t, max, parts) => { try { drawObj(x, o, z, t, max, parts); } catch (e) { console.error(e); } }; // one bad shape can never stop the rest from drawing
 const meet = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
@@ -71,7 +72,7 @@ let fx = null, fxOn = false, fxWait = 0, fxId = 0, changed = 0;
 function startFx() {
   fxId++; fxWait = 1; const l = layersFor(clock(performance.now()), null); if (l.filter(q => q.c).length > 12) return; // too many layers to be worth it
   const [x, y] = scr([0, 0]), bmps = [], items = l.map(q => { if (!q.c) return { spec: q.spec, op: q.op }; const bmp = q.c.transferToImageBitmap(); bmps.push(bmp); return { bmp, x: q.x, y: q.y }; });
-  fx.w.postMessage({ play: { id: fxId, items, D, view: S.view, w: art.width, h: art.height, t0: performance.timeOrigin + t0 - STILL * 1000, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, bmps);
+  fx.w.postMessage({ play: { id: fxId, items, D, view: S.view, w: art.width, h: art.height, quiet, t0: performance.timeOrigin + t0 - STILL * 1000, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, bmps);
 }
 function stopFx() { if (!fx || (!fxOn && !fxWait)) return; fx.w.postMessage({ stop: 1 }); fx.c.style.zIndex = 0; fxOn = false; fxWait = 0; fxId++; }
 function initFx() {
@@ -117,7 +118,7 @@ function drawUI(now) {
   if (Mir.mode()) { // the mirror line, and the twins of what is selected
     const c = scr(Mir.middle()); ux.globalAlpha = .55; ux.strokeStyle = C.acc; ux.lineWidth = 1.5; ux.setLineDash([10, 7]); if (Mir.mode() & 1) { line([[c[0], 0], [c[0], H]]); ux.stroke(); } if (Mir.mode() & 2) { line([[0, c[1]], [W, c[1]]]); ux.stroke(); } ux.setLineDash([]); for (const o of s) for (const t of Mir.twins(o)) if (!S.sel.includes(t.id)) trace(t, C.acc, 1.5); ux.globalAlpha = 1;
   }
-  if (drag?.draw) drag.draw();
+  if (drag?.draw) drag.draw(); if (drag?.fit) trace(drag.fit, C.ink, 2); if (drag?.tip && s.length) { const h = handles(frame(s)); badge([h.c[0], Math.max(...h.box.map(p => p[1])) + 34], drag.tip, C.ink, C.bg); }
   for (const [a, b] of drag?.rules || []) { const p = scr(a), q = scr(b); line([p, q]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; ux.setLineDash([4, 4]); ux.stroke(); ux.setLineDash([]); badge([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 22], `${degText(deg(Math.atan2(a[1] - b[1], b[0] - a[0])))}  ·  ${Math.round(dist(a, b))}`, C.panel, C.ink); }
   if (S.tool === 'select' && s.length) {
     const f = frame(s), h = handles(f); ux.strokeStyle = C.acc; ux.lineWidth = 1.5; line(h.box, true); ux.stroke(); if (s.length > 1) s.forEach(o => trace(o, C.acc, 1));
@@ -163,13 +164,36 @@ function stick(p, not) { // pull a line end onto the nearest edge or corner
 }
 function magnet(f, t, range = 7) { // line up with other objects and the page
   guides = []; if (!S.magnet) return t; const R = rad(f.r), w = Math.abs(f.w * Math.cos(R)) + Math.abs(f.h * Math.sin(R)), h = Math.abs(f.w * Math.sin(R)) + Math.abs(f.h * Math.cos(R)), c = [f.c[0] + t[0], f.c[1] + t[1]];
-  const near = [[], []]; const add = (b, k) => { near[0].push([b.x0, b], [(b.x0 + b.x1) / 2, b, k], [b.x1, b]); near[1].push([b.y0, b], [(b.y0 + b.y1) / 2, b, k], [b.y1, b]); }; add({ x0: 0, y0: 0, x1: S.doc.w, y1: S.doc.h }, 1); for (const b of drag.boxes) add(b);
-  const out = [...t]; [w, h].forEach((sz, i) => { let bd = px(range), best = null; for (const [v, b, k] of near[i]) for (const e of [0, -sz / 2, sz / 2]) { const d = Math.abs(c[i] + e - v) - (k && !e ? px(2) : 0); if (d < bd) { bd = d; best = [v - e - c[i], v, b]; } } if (best) { out[i] += best[0]; const b = best[2], oc = c[1 - i], lo = Math.min(i ? b.x0 : b.y0, oc - (i ? w : h) / 2), hi = Math.max(i ? b.x1 : b.y1, oc + (i ? w : h) / 2); guides.push(i ? [[lo, best[1]], [hi, best[1]]] : [[best[1], lo], [best[1], hi]]); } });
+  const near = [[], []]; const add = (b, k) => { near[0].push([b.x0, b], [(b.x0 + b.x1) / 2, b, k], [b.x1, b]); near[1].push([b.y0, b], [(b.y0 + b.y1) / 2, b, k], [b.y1, b]); }; add({ x0: 0, y0: 0, x1: S.doc.w, y1: S.doc.h }, 1); for (const b of drag.boxes) add(b); drag.tip = '';
+  const out = [...t], flat = [null, null]; [w, h].forEach((sz, i) => { let bd = px(range), best = null; for (const [v, b, k] of near[i]) for (const e of [0, -sz / 2, sz / 2]) { const d = Math.abs(c[i] + e - v) - (k && !e ? px(2) : 0); if (d < bd) { bd = d; best = [v - e - c[i], v, b]; } } if (best) { flat[i] = Math.abs(best[0]); out[i] += best[0]; const b = best[2], oc = c[1 - i], lo = Math.min(i ? b.x0 : b.y0, oc - (i ? w : h) / 2), hi = Math.max(i ? b.x1 : b.y1, oc + (i ? w : h) / 2); const l = i ? [[lo, best[1]], [hi, best[1]]] : [[best[1], lo], [best[1], hi]]; l.axis = i; guides.push(l); } });
+  [w, h].forEach((sz, i) => { // even gaps: the same space as between two neighbours, or right between them
+    const lo = i ? 'y0' : 'x0', hi = i ? 'y1' : 'x1', l2 = i ? 'x0' : 'y0', h2 = i ? 'x1' : 'y1', o = c[1 - i] + out[1 - i] - t[1 - i], z = (i ? w : h) / 2, row = drag.boxes.filter(b => b[l2] < o + z && b[h2] > o - z).sort((a, b) => a[lo] - b[lo]); let bd = Math.min(px(range), flat[i] ?? Infinity), best = null; // only when it is closer than lining up
+    for (let k = 0; k + 1 < row.length && k < 40; k++) { const A = row[k], B = row[k + 1], gap = B[lo] - A[hi]; if (gap < 1) continue; for (const [v, g1, g2] of [[B[hi] + gap + sz / 2, [A[hi], B[lo]], [B[hi], B[hi] + gap]], [A[lo] - gap - sz / 2, [A[lo] - gap, A[lo]], [A[hi], B[lo]]], ...(gap >= sz ? [[(A[hi] + B[lo]) / 2, [A[hi], (A[hi] + B[lo] - sz) / 2], [(A[hi] + B[lo] + sz) / 2, B[lo]]]] : [])]) { const d = Math.abs(c[i] - v); if (d < bd) { bd = d; best = [v - c[i], g1, g2]; } } }
+    if (best) { guides = guides.filter(l => l.axis !== i); out[i] = t[i] + best[0]; drag.tip = 'Even gaps'; for (const [a, b] of best.slice(1)) if (b - a > .5) guides.push(i ? [[o, a], [o, b]] : [[a, o], [b, o]]); }
+  });
   return out;
+}
+// While changing a size: the moving side jumps onto what it would touch, lines up with other shapes and the page, or becomes as wide or high as another shape.
+// Everything is worked out in the turned selection's own directions, so it also works on tilted shapes.
+function fitPlaces(f, ids) {
+  const I = trs(0, 0, -f.r), at = q => ap(I, [q[0] - f.c[0], q[1] - f.c[1]]), page = [[0, 0], [S.doc.w, 0], [S.doc.w, S.doc.h], [0, S.doc.h]].map(at), out = [];
+  const box = l => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of l) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); } return b; };
+  if (M.near90(f.r)) out.push({ b: box(page), polys: [], page: true });
+  for (const o of S.doc.objs) { if (ids.has(o.id) || o.hide || o.ref) continue; const m = mat(o), polys = geo(o).polys.map(P => { const l = P.pts.map(p => at(ap(m, p))); return P.c && l.length ? [...l, l[0]] : l; }), q = frame([o]); out.push({ o, polys, b: box(polys.flat()), w: q.w, h: q.h, same: M.near90(o.r - f.r), side: Math.round((o.r - f.r) / 90) % 2 !== 0 }); } return out;
+}
+function fitTo(places, i, dir, v, half, mid, size, range) { // i: 0 = sideways, 1 = up and down. v: where the moving side is now, seen along dir. mid: how far along that side the handle sits
+  let bd = range, best = null; const j = 1 - i, T = (u, text, o, bias = 0) => { const d = Math.abs(u * dir - v) + bias; if (u * dir > 2 - half.grow && d < bd) { bd = d; best = { v: u * dir, text, o }; } };
+  for (const p of places) {
+    if (p.page) { T(p.b[i], 'Page edge'); T(p.b[i + 2], 'Page edge'); T((p.b[i] + p.b[i + 2]) / 2, 'Page middle'); continue; } if (p.b[i] * dir > v + range * 9 && p.b[i + 2] * dir > v + range * 9 && !p.same) continue;
+    let lo = Infinity, hi = -Infinity; for (const P of p.polys) for (let k = 0; k + 1 < P.length; k++) { const a = P[k], b = P[k + 1]; for (const L of [-half.side, half.side, mid]) if ((a[j] - L) * (b[j] - L) < 0) { const u = a[i] + (b[i] - a[i]) * (L - a[j]) / (b[j] - a[j]); if (L === mid) T(u, 'Touching', p.o, -range * .2); else { lo = Math.min(lo, u); hi = Math.max(hi, u); } } if (Math.abs(a[j]) < half.side) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); } }
+    if (lo < Infinity) { T(lo, 'Touching', p.o, -range * .1); T(hi, 'Touching', p.o, -range * .1); } T(p.b[i], 'Lined up', p.o); T(p.b[i + 2], 'Lined up', p.o); T((p.b[i] + p.b[i + 2]) / 2, 'Lined up', p.o, range * .3);
+    if (p.same) { const z = (p.side ? !i : i) ? p.h : p.w, u = size(z); if (u != null) T(u * dir, i ? 'Same height' : 'Same width', p.o, range * .15); }
+  }
+  return best;
 }
 
 // ---------- select tool ----------
-// Ctrl = neat: straight directions, even steps, same proportions. Space = both sides at once.
+// Ctrl = neat: straight directions, even steps, same proportions. Shift or Space = both sides at once. Alt = stretch freely.
 const ctrl = e => e.ctrlKey || e.metaKey, step = (v, n) => Math.round(v / n) * n, TEN = 10;
 const angled = (a, q, d = 15, n = TEN) => { const t = rad(step(deg(Math.atan2(q[1] - a[1], q[0] - a[0])), d)), l = n ? Math.max(n, step(dist(a, q), n)) : dist(a, q); return [a[0] + Math.cos(t) * l, a[1] + Math.sin(t) * l]; };
 const knobAt = (m, f) => { const h = handles(f); if (dist(m, h.rot) < 17) return { turn: true, p: h.rot }; let best = null, bd = 16; for (const k of h.list) { const d = dist(m, k.p); if (d < bd) { bd = d; best = k; } } return best; };
@@ -191,7 +215,7 @@ function moveDrag(p, click, inFrame) {
     move(q, e) { let t = [q[0] - p[0], q[1] - p[1]]; if (!go && Math.hypot(...t) < px(3)) return; if (!go) { go = true; goLive(s); } if (e.shiftKey) t = Math.abs(t[0]) > Math.abs(t[1]) ? [t[0], 0] : [0, t[1]];
       if (ctrl(e)) { // straight or diagonal only, in steps of 10, with a stronger magnet
         const a = Math.abs(step(deg(Math.atan2(t[1], t[0])), 45)), i = a % 180 === 0 ? 0 : a === 90 ? 1 : -1; if (i < 0) { const n = step(Math.max(Math.abs(t[0]), Math.abs(t[1])), TEN); t = [Math.sign(t[0]) * n, Math.sign(t[1]) * n]; guides = []; } else { const l = [0, 0]; l[i] = t[i]; const m = magnet(f, l, 18)[i]; guides = guides.filter(g => g[0][i] === g[1][i]); t = [0, 0]; t[i] = m !== l[i] ? m : step(l[i], TEN); }
-      } else t = magnet(f, t); this.rules = ctrl(e) && (t[0] || t[1]) ? [[f.c, [f.c[0] + t[0], f.c[1] + t[1]]]] : null;
+      } else t = magnet(f, t); if (ctrl(e)) this.tip = ''; this.rules = ctrl(e) && (t[0] || t[1]) ? [[f.c, [f.c[0] + t[0], f.c[1] + t[1]]]] : null;
       M.transform(snap, { t }); dirty = true; emit('num'); },
     up() { if (go) commit(); else if (click && !S.sel.every(i => i === click.id)) M.select([click.id]); else if (inFrame) M.select([]); } };
 }
@@ -200,13 +224,18 @@ function rotateDrag(p, s, f) {
   return { knobs: true, cursor: 'grabbing', settle: solo(s), move(q, e) { let d = Math.round(f.r + deg(Math.atan2(q[1] - f.c[1], q[0] - f.c[0]) - a0)); const neat = e.shiftKey || ctrl(e), st = neat ? 15 : 45, n = Math.round(d / st) * st; if (neat || (S.magnet && Math.abs(d - n) <= 2)) d = n; M.transform(snap, { pivot: f.c, d: d - f.r }); dirty = true; emit('num'); }, up: commit };
 }
 function resizeDrag(p, s, f, h) {
-  const snap = M.snapshot(s), I = trs(0, 0, -f.r), at = q => ap(I, [q[0] - f.c[0], q[1] - f.c[1]]), l0 = at(p), w = Math.max(f.w, .01), hh = Math.max(f.h, .01), off = [l0[0] - h.x * f.w / 2, l0[1] - h.y * f.h / 2]; // keep the grab point under the mouse
+  const snap = M.snapshot(s), I = trs(0, 0, -f.r), at = q => ap(I, [q[0] - f.c[0], q[1] - f.c[1]]), l0 = at(p), w = Math.max(f.w, .01), hh = Math.max(f.h, .01), off = [l0[0] - h.x * f.w / 2, l0[1] - h.y * f.h / 2], places = fitPlaces(f, new Set(M.hook.all(s).map(o => o.id))); // keep the grab point under the mouse
   const cen = s.length === 1 && Mir.centred(s[0]), odd = !M.near90(f.r), side = Math.round(f.r / 90) % 2, mx = cen && (odd || Mir.mode() & (side ? 2 : 1)), my = cen && (odd || Mir.mode() & (side ? 1 : 2)); goLive(s); // on the mirror line both sides always grow together
   return { knobs: true, cursor: arrowCursor(h.a), settle: solo(s), move(q, e) {
-    const l = at(q), bx = space || mx, by = space || my, X = (l[0] - off[0]) * h.x, Y = (l[1] - off[1]) * h.y, x = bx ? X * 2 : X + f.w / 2, y = by ? Y * 2 : Y + f.h / 2, lo = 4; let sx = 1, sy = 1;
-    if (h.x && h.y) { if (e.shiftKey && !ctrl(e) && f.sides) { sx = Math.max(lo, x) / w; sy = Math.max(lo, y) / hh; } else sx = sy = Math.max(lo / Math.max(w, hh), (x * f.w + y * f.h) / (f.w * f.w + f.h * f.h || 1)); }
+    const l = at(q), both = space || e.shiftKey, bx = both || mx, by = both || my; let X = (l[0] - off[0]) * h.x, Y = (l[1] - off[1]) * h.y; const free = h.x && h.y && e.altKey && !ctrl(e) && f.sides, hit = [null, null]; this.tip = ''; this.fit = null; guides = [];
+    const pull = (i, v) => { const d = i ? h.y : h.x, z = (i ? f.h : f.w) / 2, b = i ? by : bx, lat = (i ? f.w : f.h) / 2; return fitTo(places, i, d, v, { side: lat * .98, grow: b ? 0 : z }, (i ? h.x : h.y) * lat, w => b ? w / 2 : w - z, px(8)); };
+    if (S.magnet && (!(h.x && h.y) || free)) { if (h.x && (hit[0] = pull(0, X))) X = hit[0].v; if (h.y && (hit[1] = pull(1, Y))) Y = hit[1].v; }
+    const x = bx ? X * 2 : X + f.w / 2, y = by ? Y * 2 : Y + f.h / 2, lo = 4; let sx = 1, sy = 1;
+    if (h.x && h.y) { if (free) { sx = Math.max(lo, x) / w; sy = Math.max(lo, y) / hh; } else sx = sy = Math.max(lo / Math.max(w, hh), (x * f.w + y * f.h) / (f.w * f.w + f.h * f.h || 1));
+      if (S.magnet && !free) { let bd = px(8), k = 0; for (const i of [0, 1]) { const z = (i ? f.h : f.w) / 2, b = i ? by : bx, z2 = z * 2; if (z2 < 1) continue; const n = pull(i, b ? sx * z : sx * z2 - z); if (!n) continue; const d = Math.abs(n.v - (b ? sx * z : sx * z2 - z)), u = b ? n.v / z : (n.v + z) / z2; if (d < bd && u > 0) { bd = d; k = u; hit[0] = hit[1] = null; hit[i] = n; } } if (k) sx = sy = k; } }
     else { if (h.x) sx = Math.max(lo, x) / w; else sy = Math.max(lo, y) / hh; if (ctrl(e)) sx = sy = h.x ? sx : sy; }
     M.resize(snap, f, bx ? 0 : h.x, by ? 0 : h.y, sx, sy, set.scaleLines); dirty = true; emit('num');
+    hit.forEach((n, i) => { if (!n) return; const d = i ? h.y : h.x, B = trs(f.c[0], f.c[1], f.r), L = Math.max(f.w, f.h) * .75 + px(40), P = u => ap(B, i ? [u, n.v * d] : [n.v * d, u]); guides.push([P(-L), P(L)]); this.fit = n.o; this.tip = n.text; });
   }, up: commit };
 }
 function boxDrag(p, e) {
@@ -219,7 +248,7 @@ function boxDrag(p, e) {
 function shapeDown(p) {
   const d = SHAPES[S.shape], ar = d.ar || 1; let o = null;
   const mk = (x, y, w, h) => { if (!o) { o = M.make(S.shape); M.add([o]); goLive([o]); } Object.assign(o, { x, y, w: Math.max(4, w), h: Math.max(4, h) }); touch(o); dirty = true; };
-  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.shiftKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space) { mk(p[0], p[1], w * 2, h * 2); emit('num'); return; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
+  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.altKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space || e.shiftKey) { mk(p[0], p[1], w * 2, h * 2); emit('num'); return; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
     up() { if (!o) { const z = Math.min(S.doc.w, S.doc.h) * .35; mk(p[0], p[1], ar > 1 ? z * Math.min(ar, 1.8) : z * ar, ar > 1 ? z * Math.min(ar, 1.8) / ar : z); } emit('born', [o]); sound('place'); setTool('select'); commit(); } };
 }
 function textDown(p) { return { move() { }, up() { const k = Math.min(S.doc.w, S.doc.h) / 700, o = M.make('text', { x: p[0], y: p[1], p: { text: 'TEXT', font: set.font || 'cinzel', space: 4, bend: 0 }, sx: k, sy: k }); M.add([o]); emit('born', [o]); sound('place'); setTool('select'); commit(); emit('editText'); } }; }
@@ -254,7 +283,7 @@ function cutDown(p) {
   const K = S.cut, after = (s, miss) => { if (!M.cutWith(s, K)) { miss(); commit(); toast('Nothing lies below this shape, so nothing was cut.'); } else if (K.piece) setTool('select'); };
   if (K.from === 'page') { const o = hit(p); if (!o) { M.select([]); return null; } if (!S.sel.includes(o.id)) M.select([o.id]); const d = moveDrag(p); d.up = () => after(selected(), () => { }); d.red = true; return d; } // click: cut right there. Drag: cut where it is dropped
   let o = null; const ar = SHAPES[K.shape].ar || 1, mk = (x, y, w, h) => { if (!o) { o = M.make(K.shape); o.fill = { ...M.OFF.fill, t: 'solid', a: C.bad }; o.op = 60; o.stroke.on = false; M.add([o]); goLive([o]); } Object.assign(o, { x, y, w: Math.max(4, w), h: Math.max(4, h) }); touch(o); dirty = true; };
-  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.shiftKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space) mk(p[0], p[1], w * 2, h * 2); else mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
+  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.altKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space || e.shiftKey) mk(p[0], p[1], w * 2, h * 2); else mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
     up() { if (o) K.size = Math.round(Math.sqrt(o.w * o.h)); else { const s = stampAt(p); mk(s.x, s.y, s.w, s.h); } emit('born', [o]); after([o], () => { const l = M.hook.all([o]); S.doc.objs = S.doc.objs.filter(q => !l.includes(q)); S.sel = []; emit('sel'); }); emit('ui'); } };
 }
 
@@ -436,7 +465,7 @@ export function initStage() {
   ui.addEventListener('pointerup', end); ui.addEventListener('pointercancel', end); ui.addEventListener('pointerleave', () => { if (drag) return; hover = hot = null; hoverKey = ''; redrawUI(); }); ui.addEventListener('contextmenu', e => e.preventDefault());
   ui.addEventListener('wheel', e => { e.preventDefault(); if (drag && !drag.pan) return; const b = ui.getBoundingClientRect(); zoomBy(Math.pow(1.0016, -e.deltaY), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
   ui.addEventListener('dblclick', e => { if (S.tool !== 'select') return; const o = hit(toWorld(e)); if (!o) return; if (o.g && S.sel.length > 1) { S.sel = [o.id]; emit('sel'); redraw(); } else if (o.k === 'text') emit('editText'); else setTool('nodes'); });
-  addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (e.key === 'Control' && !e.repeat) nudge(e); }); addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (e.key === 'Control') nudge(e); }); addEventListener('blur', () => { space = false; });
+  addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); if (!e.repeat) nudge(e); } }); addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); nudge(e); } }); addEventListener('blur', () => { space = false; });
   document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase')); on('cut', () => sound('cut'));
 }
 let needFit = false; export const fitSoon = () => { if (W && ui.parentElement.clientWidth) fitPage(); else needFit = true; };

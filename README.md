@@ -27,11 +27,13 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Mirror** (in the top bar, or press M): everything you do also happens on the other side. Left and right, up and down, or all four sides.
 
-**Hold Ctrl** while dragging to keep things neat: straight lines, even steps, tidy angles, same proportions. **Hold Space** while changing a size to grow both sides at once.
+**Hold Ctrl** while dragging to keep things neat: straight lines, even steps, tidy angles, same proportions. **Hold Shift** while changing a size to grow both sides at once. **Hold Alt** to stretch a corner freely.
 
-**Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks. Mix up to four at once: some pairs bring out a secret. Rare surprises show up now and then. Choose how stable they are, how they move and where they come from, or press **Go insane!**
+**Magnet**: while you move or resize, shapes line up, touch without a gap, keep even gaps, or become the same size as another shape.
 
-**Themes**: 15 of them. Each has its own change-over, a living scene behind the Gallery and a pet. Press **Play** in the Gallery to hide everything else and play with it.
+**Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Rare surprises show up now and then. Choose how stable they are, how they move and where they come from, or press **Go insane!**
+
+**Themes**: 15 of them. Each has its own change-over, a living scene behind the Gallery and three things to play with, which take turns. Press **Play** in the Gallery to hide everything else.
 
 Slow PC? Turn on **Fast mode** in Settings.
 
@@ -45,8 +47,8 @@ Open an [issue](https://github.com/invictus-1/emblemancer/issues) and describe w
 
 - `ui/` is the whole app in plain JavaScript, with no build step. `node dev/serve.mjs` previews it at `http://localhost:4173`.
 - `src/main.rs` is the Windows shell (WebView2). `cargo build --release` makes `target/release/Emblemancer.exe`.
-- `ui/js/parts.js` draws the particles and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror.
-- `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) and `ui/js/pets.js` belong to the themes. `ui/js/flair.js` animates the buttons.
+- `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js` and `extra.js` the surprises) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror.
+- `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) `ui/js/pets.js` and `ui/js/toys.js` belong to the themes. `ui/js/flair.js` animates the buttons.
 - To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`. Its sliders and menu picture appear by themselves.
 - `dev/test.js` drives every tool. Copy it to `ui/test.js`, open a new logo in the preview and run `await (await import('/test.js')).default()` in the console.
 - `pwsh dev/release.ps1 1.0.1 "What changed"` builds and publishes a version. The update button then finds it.

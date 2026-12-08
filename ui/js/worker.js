@@ -1,7 +1,7 @@
 // Runs on other processor cores. One copy animates particles while nothing is being dragged; another makes exports and gallery pictures.
 import { S } from './model.js';
 import { drawPage, pictureLoaded, forget } from './render.js';
-import { drawParts } from './parts.js';
+import { drawParts, hush } from './parts.js';
 
 let cv = null, x = null, job = null, last = 0, gap = 1, slow = 0, quick = 0;
 function frame(now) {
@@ -16,7 +16,7 @@ const drop = () => { job?.items.forEach(i => i.bmp?.close()); job = null; };
 onmessage = async ({ data: m }) => {
   if (m.canvas) { cv = m.canvas; x = cv.getContext('2d', { alpha: false }); cv.addEventListener('contextrestored', () => { forget(); drop(); postMessage({ lost: 1 }); }); postMessage({ ready: 1 }); }
   else if (m.stop) drop();
-  else if (m.play) { drop(); job = { ...m.play, n: 0 }; gap = Math.max(gap, job.min); if (cv.width !== job.w || cv.height !== job.h) { cv.width = job.w; cv.height = job.h; } last = 0; requestAnimationFrame(frame); }
+  else if (m.play) { drop(); hush(m.play.quiet); job = { ...m.play, n: 0 }; gap = Math.max(gap, job.min); if (cv.width !== job.w || cv.height !== job.h) { cv.width = job.w; cv.height = job.h; } last = 0; requestAnimationFrame(frame); }
   else if (m.draw) {
     const q = m.draw; try {
       S.doc = q.doc; await Promise.all(q.doc.objs.map(o => o.fill.img && pictureLoaded(o.fill.img))); S.doc = q.doc; // another job may have come in while waiting

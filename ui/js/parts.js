@@ -1,6 +1,8 @@
 // Particles. Everything is a pure function of time, so nothing is simulated or stored, and a worker can draw it on another processor core.
 // A "spec" (made in render.js) holds the settings plus where particles start: spots = [x, y, normal x, normal y, contour].
 import { hash, ngon, circ, F, fig, bat, eye, maw, spider, SIGN, FLAKES, COGS, RARE, comboFor } from './rare.js';
+import { TWO, crack } from './types.js';
+import { RARE2, EPIC, ODD } from './extra.js';
 const TAU = Math.PI * 2, { sin, cos, floor, round, min, max, sqrt, atan2, hypot, PI } = Math;
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const STILL = 7.3; // the moment used for pictures and when movement is off
@@ -41,14 +43,25 @@ function shake(q, o, t, i) { if (q.ch <= .3) return; const j = (q.ch - .3) * (q.
 
 // ---------- drawing. s is a "sink": the canvas one below, or the SVG one in render.js ----------
 export function emitParts(s, q, t) { one(s, q, t); if (q.more) for (const m of q.more) one(s, m, t); rares(s, q, t); }
-// Once in a while something special shows up. Kinds that are mixed together can bring out a secret one.
+// Nothing surprising happens in the first five seconds after opening an art. quiet = the moment from which it may.
+let quiet = 0; export const hush = t => { quiet = t; };
+export const surprise = (kind, type) => type === 2 && RARE2[kind] || RARE[kind];
+// Once in a while something special shows up. Kinds that are mixed together can bring out a secret one. Very rarely, something legendary.
 function rares(s, q, t) {
   const still = t === STILL, lots = q.rare === 'lots'; if (q.rare === 'off' || (still && !lots)) return; // pictures only show them when he asks for lots
-  const all = [q, ...(q.more || [])], combos = comboFor(all.map(m => m.kind)), P = lots ? 3.6 : 4.5, odds = lots ? 1 : combos.length ? .3 : .16;
+  const all = [q, ...(q.more || [])], combos = comboFor(all.map(m => m.kind)), P = lots ? 3.6 : 5, odds = lots ? 1 : combos.length ? .22 : .12; for (const m of all) odd(s, m, t, still, lots);
   for (let i = 0; i < (lots ? 2 : 1); i++) {
-    const u = t / P + hash(q.seed, 3) * 9 + i * .5, k = floor(u), a = still ? .42 : u - k, R = j => hash(q.seed + k * 131 + i * 17, j); if (R(1) > odds) continue;
-    const combo = combos.length && R(2) < .7 ? combos[floor(R(4) * combos.length)] : null, m = combo ? all.find(m => m.kind === combo.k[0]) : all[floor(R(5) * all.length)], S = m.spots[floor((lots ? (R(6) * .5 + i * .5) : R(6)) * m.spots.length)], r = min(m.spread * .32 + m.size * .5, m.spread * .5 + m.size) * (combo ? 1.2 : 1), d = m.spread * .5;
-    (combo ? combo.f : RARE[m.kind])({ s, q: m, t, x: S[0] + S[2] * d, y: S[1] + S[3] * d, r, a, e: min(1, a * 7, (1 - a) * 7), c: m.color, c2: m.color2, n: k % 97 });
+    const o0 = hash(q.seed, 3) * 9 + i * .5, u = t / P + o0, k = floor(u), a = still ? .42 : u - k, R = j => hash(q.seed + k * 131 + i * 17, j); if (R(1) > odds || (!still && (k - o0) * P < quiet)) continue; const epic = R(7) < (lots ? .07 : .1);
+    const combo = !epic && combos.length && R(2) < .7 ? combos[floor(R(4) * combos.length)] : null, m = combo ? all.find(m => m.kind === combo.k[0]) : all[floor(R(5) * all.length)], S = m.spots[floor((lots ? (R(6) * .5 + i * .5) : R(6)) * m.spots.length)], r = min(m.spread * .32 + m.size * .5, m.spread * .5 + m.size) * (epic ? 1.3 : combo ? 1.2 : 1), d = m.spread * .5;
+    (epic ? EPIC[floor(R(8) * EPIC.length)] : combo ? combo.f : surprise(m.kind, m.type))({ s, q: m, t, x: S[0] + S[2] * d, y: S[1] + S[3] * d, r, a, e: min(1, a * 7, (1 - a) * 7), c: m.color, c2: m.color2, n: k % 97 });
+  }
+}
+// Now and then one of the particles is something completely absurd.
+function odd(s, q, t, still, lots) {
+  const l = ODD[q.kind], N = q.spots.length; if (!l || !N) return; const o = { x: 0, y: 0, ang: 0 };
+  for (let i = 0, n = clamp(round(q.count / 30), 1, 4); i < n; i++) {
+    const per = lerp(3, 6, hash(i, 41)) / max(.2, q.v), o0 = hash(i, 42) + hash(q.seed || 0, 43), u = t / per + o0, k = floor(u), a = u - k, R = j => hash(i * 19 + k * 977 + (q.seed || 0), j); if (R(1) > (lots ? .7 : .1) || (!still && (k - o0) * per < quiet)) continue;
+    const P = q.spots[floor(R(3) * N)], z = q.size * lerp(.1, .17, R(4)); if (q.form === 'natural') { const b = atan2(P[3], P[2]) + (R(5) - .5), r = q.spread * a * lerp(.6, 1, R(6)); o.x = P[0] + cos(b) * r; o.y = P[1] + sin(b) * r - sin(PI * a) * q.spread * .2; } else fly(q, o, P, a, R, t, i + 70); l[floor(R(8) * l.length)](s, o.x, o.y, z, sin(t * 4 + i) * .35, min(1, a * 8, (1 - a) * 6), q.color, q.color2, t + i);
   }
 }
 function one(s, q, t) {
@@ -56,7 +69,9 @@ function one(s, q, t) {
   const { kind, color: c, color2: c2, spread: D, size: Z, v, ch } = q, nat = q.form === 'natural', calm = min(1, ch / .3), o = { x: 0, y: 0, ang: 0 }, [cx, cy] = q.c;
   const spot = r => sp[floor(r * N) % N], flick = i => ch > .45 && hash(floor(t * 16), i) < (ch - .45) * .8 ? .25 : 1;
   const each = (n, f) => { for (let k = 0; k < n; k++) { const u = t * v / lerp(1.6, 4, hash(k, 1)) + hash(k, 2), cy = floor(u), R = j => hash(k + cy * 977, j); f(k, u - cy, R, spot(R(3))); } };
-  if (BIG[kind]) return BIG[kind]({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, calm, o, cx, cy, spot, flick, each });
+  const go = (P, a, R, i, f) => { if (nat && f) { o.ang = 0; f(); shake(q, o, t, i); } else fly(q, o, P, a, R, t, i); };
+  const base = (P, i) => { const out = hypot(P[0] - cx, P[1] - cy) < 1 ? hash(i, 77) * TAU : atan2(P[1] - cy, P[0] - cx), b = nat ? (sp.length < 2 || q.from === 'centre' ? out : atan2(P[3], P[2])) : q.form === 'stream' ? q.dir : q.form === 'fountain' ? -PI / 2 + (hash(i, 78) - .5) * .9 : q.form === 'suck' ? out + PI : out; return { b, curl: q.form === 'vortex' || q.form === 'orbit' ? 2.2 : 0, x: q.form === 'suck' ? P[0] - cos(b) * D : P[0], y: q.form === 'suck' ? P[1] - sin(b) * D : P[1] }; }; // which way things grow out of the border
+  const big = q.type === 2 ? TWO[kind] : BIG[kind]; if (big) return big({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, calm, o, cx, cy, spot, flick, go, base, each: q.type === 2 ? (n, f) => each(max(1, round(q.count / n)), f) : each });
   each(q.count, (i, a, R, P) => {
     let x = P[0], y = P[1], z = Z * lerp(.5, 1.2, R(4)), al = sin(PI * min(1, a * 1.02)), ang = 0; const col = R(10) < .4 ? c2 : c;
     if (!nat) { fly(q, o, P, a, R, t, i); x = o.x; y = o.y; ang = o.ang; }
@@ -171,23 +186,10 @@ const BALL = circ(4.5), BIG = {
       fig(s, F.duck, o.x, o.y, Z * lerp(.1, .22, R(4)), sin(t * 6 + i) * (.15 + ch * .8), min(1, a * 8, (1 - a) * 6) * flick(i), R(10) < .25 ? c2 : c, c2, k);
     });
   },
-  lightning({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, o, spot, flick }) { // steady = humming energy arcs, unsteady = wild branching bolts
-    const K = 11, rate = lerp(1.2, 16, ch) * (.4 + v * .6), wild = clamp(ch * 2.2, 0, 1);
-    for (let i = 0, n = max(1, round(q.count / 5)); i < n; i++) {
-      const u = t * rate + hash(i, 2) * 7, k = floor(u), f = u - k, R = j => hash(i + k * 613, j); if (ch > .2 && R(9) < .22) continue;
-      const A = spot(R(3)), jump = sp[(floor(R(3) * N) + 1 + floor((.05 + R(7) * .14) * N)) % N], out = R(4) < .45 || N < 12 || jump[4] !== A[4] || hypot(A[0] - jump[0], A[1] - jump[1]) > D * 2 + q.R * .5, b = atan2(A[3], A[2]) + (R(5) - .5) * (.5 + ch), len = D * lerp(.35, 1.1, R(6)), B = out ? [A[0] + cos(b) * len, A[1] + sin(b) * len] : jump;
-      const dx = B[0] - A[0], dy = B[1] - A[1], L = hypot(dx, dy) || 1, amp = min(L * .4, D * lerp(.07, .42, ch)), arch = out ? 0 : D * .25 * (1 + R(8)), a0 = (hash(i, 8) + t * v * .25) % .7, pts = [];
-      for (let j = 0; j <= K; j++) {
-        const a = j / K, rough = hash(j + k * 31, i + 50) * 2 - 1;
-        if (nat) { const z = j && (j < K || out) ? lerp(sin(t * 5 * v + j * 1.1 + i) * .5, rough, wild) * amp : 0, e = sin(PI * a) * arch; pts.push(A[0] + dx * a - dy / L * z + lerp(A[2], B[2] || 0, a) * e, A[1] + dy * a + dx / L * z + lerp(A[3], B[3] || 0, a) * e); }
-        else { fly(q, o, A, a0 + a * .3, R, t + (q.form === 'orbit' || q.form === 'swarm' ? a * .5 / max(.2, v) : 0), i); const z = D * lerp(.03, .3, ch); pts.push(o.x + rough * z, o.y + (hash(j + k * 37, i + 51) * 2 - 1) * z); }
-      }
-      if (nat && R(17) < .1) { // ball lightning
-        const r = Z * lerp(.5, 1.1, R(6)), X = A[0] + A[2] * D * .4 * (.3 + f), Y = A[1] + A[3] * D * .4 * (.3 + f), w = floor(t * 18); s.soft(X, Y, r * 2.6, .8 * (1 - f * f), c2); s.dot(X, Y, r * .4, 1 - f, c); for (let m = 0; m < 5; m++) { const g = hash(w + m, i) * TAU; s.line([X, Y, X + cos(g + .4) * r * .7, Y + sin(g + .4) * r * .7, X + cos(g) * r * 1.5, Y + sin(g) * r * 1.5], Z * .12, 1 - f * f, c); } continue;
-      }
-      const al = (ch > .2 ? 1 - f * f : sqrt(max(0, sin(PI * f)))) * flick(i);
-      if (out && nat && R(18) < .38) { const j = 5, g = atan2(dy, dx), k2 = R(19) < .5 ? 1 : -1; for (const [m, w] of R(20) < .3 ? [[.6, .9], [-.6, .7]] : [[.55 * k2, .9]]) { const fk = [pts[j * 2], pts[j * 2 + 1]]; for (let z = 1; z <= 6; z++) fk.push(pts[j * 2] + cos(g + m) * L * .6 * w * z / 6 + (hash(z + k * 11, i + 70) - .5) * amp * .9, pts[j * 2 + 1] + sin(g + m) * L * .6 * w * z / 6 + (hash(z + k * 17, i + 71) - .5) * amp * .9); s.line(fk, Z * .34, al * .7, c2); s.line(fk, Z * .13, al, c); } } // splits in two (or three) s.line(pts, Z * .9, al * .22, c2); s.line(pts, Z * .34, al * .8, c2); s.line(pts, Z * .14, al, c);
-      if (ch > .25) for (let m = 0; m < 2; m++) { const j = 2 + floor(R(11 + m) * (K - 4)), br = [pts[j * 2], pts[j * 2 + 1]]; let g = atan2(dy, dx) + (R(13 + m) < .5 ? -1 : 1) * (.5 + R(15 + m) * .6); for (let z = 0; z < 4; z++) { g += (hash(z + k * 7, i + m * 9) - .5) * 2 * ch; br.push(br[z * 2] + cos(g) * L * .09, br[z * 2 + 1] + sin(g) * L * .09); } s.line(br, Z * .16, al * .7, c2); }
+  lightning({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, o, base, go }) { // massive glowing cracks. Type 2 has the small sparks
+    const rate = lerp(.55, 2, ch) * (.4 + v * .6); for (let i = 0, n = clamp(round(q.count / 9), 1, 14); i < n; i++) {
+      const u = t * rate * lerp(.75, 1.25, hash(i, 1)) + hash(i, 2) * 7, k = floor(u), f = u - k, R = j => hash(i * 57 + k * 613, j); if (f > .86) continue; const P = sp[floor((i + R(3)) * N / n) % N], B = base(P, i); let { x, y, b } = B; if (q.form === 'orbit' || q.form === 'swarm' || q.form === 'vortex') { go(P, .25, R, i); x = o.x; y = o.y; b = o.ang; }
+      const e = f / .86, al = min(1, e * 12) * (1 - e ** 3) * lerp(.72, 1, hash(floor(t * 22), i)), L = D * lerp(.85, 1.35, R(6)) * min(1, .35 + e * 7), w = Z * lerp(.7, 1.25, R(4)) * (1 + .25 * (1 - e)); s.soft(x, y, w * 2.6, al * .7, c2); crack(s, x, y, b + (R(5) - .5) * .7, L, w, al, c, c2, floor(R(7) * 99999), t, ch, B.curl);
     }
   },
   pulse({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, flick }) { // the outline itself ripples outwards
