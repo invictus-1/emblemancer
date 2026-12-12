@@ -2,7 +2,7 @@
 import * as M from './model.js';
 import { S, on, emit, selected, frame, touch, commit, geo, toast } from './model.js';
 import * as G from './geom.js';
-import { SHAPES, FONTS } from './shapes.js';
+import { SHAPES, FONTS, family } from './shapes.js';
 import { PATTERNS, drawObj, STILL, picture } from './render.js';
 import { KINDS, GROUPS, MOST, FORMS, FROM } from './parts.js';
 import { comboFor, COMBOS } from './rare.js';
@@ -86,7 +86,7 @@ const hist = () => { if (undoB) { undoB.disabled = !M.canUndo(); redoB.disabled 
 // ---------- options bar (always the same place, just above the page) ----------
 function opts() {
   const s = selected(), one = s.length === 1 ? s[0] : null, T = S.tool, L = S.line, E = S.eraser, out = [h('b', 0, TOOLS.find(t => t[0] === T)[1])], no = () => { };
-  if (T === 'shape') out.push(h('button', { onclick: e => shapePop(e.currentTarget, k => { S.shape = k; opts(); }) }, pic(S.shape, 22), SHAPES[S.shape].name, ' ▾'));
+  if (T === 'shape') { const pick = k => { S.shape = k; opts(); }; out.push(h('button', { onclick: e => shapePop(e.currentTarget, pick) }, pic(S.shape, 22), SHAPES[S.shape].name, ' ▾'), versionRow(S.shape, pick, 24)); }
   if (T === 'line') {
     const ln = one?.k === 'line' ? one : null;
     out.push(seg({ straight: 'Line', free: 'By hand' }, L.style, v => { L.style = v; }), counter('Dots', () => ln ? ln.pts.length : L.nodes, k => { const n = G.clamp((ln ? ln.pts.length : L.nodes) + k, 2, 60); L.nodes = n; if (ln) { M.setNodes(ln, n); changed(ln); commit(); } }, 'f row'),
@@ -134,7 +134,7 @@ function shapePanel(o) {
   if (o.k === 'line') out.push(h('h3', 0, 'Line'), counter('Dots', () => o.pts.length, k => { M.setNodes(o, G.clamp(o.pts.length + k, 2, 60)); changed(o); commit(); }), slider('Thickness', o.stroke.w, { min: 1, max: 150, hard: 2000 }, v => { o.stroke = { ...o.stroke, on: true, w: v }; changed(o); }), slider('Curvy', o.curvy, { min: 0, max: 100, unit: '%' }, v => { S.line.curvy = o.curvy = v; changed(o); }), o.pts.length > 2 && toggle('Close the shape', o.closed, v => { o.closed = v; if (v) { o.fill = M.clone(S.brush.fill); if (o.fill.t === 'none') o.fill.t = 'solid'; } else o.fill = { ...o.fill, t: 'none' }; changed(o); commit(); props(); }), seg({ round: 'Round ends', flat: 'Flat ends' }, o.stroke.cap, v => { o.stroke = { ...o.stroke, cap: v }; changed(o); commit(); }), h('div', { class: 'sep' }), btn('Move the dots', 'nodes', () => setTool('nodes')), btn('Erase with this line', 'eraser', () => M.eraseWithLine(o), '', 'Cuts the line out of every shape it touches'), btn('Turn into a solid shape', 'shape', () => { M.lineToShape(o); commit(); emit('sel'); }));
   else if (o.k === 'path') out.push(h('h3', 0, M.nameOf(o)), counter('Dots', () => M.nodeCount(o), k => { if (k > 0) M.addNode(o); else M.dropNode(o); changed(o); commit(); }), btn('Move the dots', 'nodes', () => setTool('nodes')), G.islands(geo(o).solid).length > 1 && btn('Split into pieces', 'apart', M.breakApart));
   else {
-    const d = SHAPES[o.k]; if (o.fill.t === 'img') out.push(h('h3', 0, 'Picture'), btn('Change how it looks', 'import', () => emit('import', o)), toggle('Only to look at (not exported)', o.ref, v => { o.ref = v; commit(); emit('sel'); })); else out.push(h('button', { onclick: e => shapePop(e.currentTarget, k => { const b = SHAPES[k], a = b.ar || 1, z = Math.sqrt(o.w * o.h); M.keepCentre(o, () => { o.k = k; o.p = Object.fromEntries(Object.entries(b.p).map(([n, q]) => [n, q.def])); o.w = z * Math.sqrt(a); o.h = z / Math.sqrt(a); delete o.name; if (o.pulls) delete o.pulls; }); commit(); emit('sel'); sound('place'); }, true) }, pic(o.k, 26), d.name, ' ▾'));
+    const d = SHAPES[o.k]; if (o.fill.t === 'img') out.push(h('h3', 0, 'Picture'), btn('Change how it looks', 'import', () => emit('import', o)), toggle('Only to look at (not exported)', o.ref, v => { o.ref = v; commit(); emit('sel'); })); else { const be = k => { if (k === o.k) return; become(o, k); commit(); emit('sel'); sound('place'); }; out.push(h('button', { onclick: e => shapePop(e.currentTarget, be, true) }, pic(o.k, 26), d.name, ' ▾'), versionRow(o.k, be, 44)); }
     for (const [k, q] of Object.entries(d.p)) { const f = v => { o.p = { ...o.p, [k]: v }; changed(o); }; out.push(q.max - q.min <= 40 && !q.unit && q.step === 1 ? counter(q.label, () => o.p[k], n => { f(G.clamp(o.p[k] + n, q.lo ?? q.min, q.hi ?? q.max)); commit(); }) : slider(q.label, o.p[k], q, f)); }
     out.push(btn('Put sliders back to normal', 'undo', () => { o.p = Object.fromEntries(Object.entries(d.p).map(([n, q]) => [n, q.def])); changed(o); commit(); props(); }, 'plain'));
   }
@@ -142,6 +142,11 @@ function shapePanel(o) {
   if (o.k !== 'line') out.push(...crazy(o));
   return out;
 }
+function become(o, k) { // turn it into another shape; sliders that both have keep their value between versions of the same thing
+  const b = SHAPES[k], was = SHAPES[o.k], a = b.ar || 1, z = Math.sqrt(o.w * o.h), kin = (was.of || o.k) === (b.of || k);
+  M.keepCentre(o, () => { o.p = Object.fromEntries(Object.entries(b.p).map(([n, q]) => [n, kin && was.p[n]?.label === q.label && o.p[n] !== was.p[n].def ? G.clamp(o.p[n], q.lo ?? q.min, q.hi ?? q.max) : q.def])); o.k = k; o.w = z * Math.sqrt(a); o.h = z / Math.sqrt(a); delete o.name; if (o.pulls) delete o.pulls; });
+}
+function versionRow(k, f, size) { const l = family(k); return l.length > 1 && h('div', { class: 'versions', role: 'group', 'aria-label': 'Versions' }, l.map(n => h('button', { class: n === k ? 'on' : '', 'aria-pressed': String(n === k), title: SHAPES[n].name, 'aria-label': SHAPES[n].name, onclick: () => f(n) }, tile(n, size)))); }
 function crazy(o) { // sliders that work on every shape, and all at the same time
   const set1 = (k, v) => { o.warp = { ...o.warp, [k]: v }; if (!v && k !== 'many') delete o.warp[k]; if (!warped(o.warp) && k !== 'many') delete o.warp; changed(o); }, all = w => { const a = frame([o]); if (w) o.warp = w; else delete o.warp; touch(o); const b = frame([o]); M.transform(M.snapshot([o]), { pivot: b.c, s: Math.max(a.w, a.h, 1) / Math.max(b.w, b.h, 1), t: [a.c[0] - b.c[0], a.c[1] - b.c[1]], styles: false }); changed(o); // same place, same size, however crazy it gets
      commit(); props(); };
@@ -250,11 +255,15 @@ const pop = $('#pop'); let opener = null, onClose = null;
 export function closePop() { if (pop.hidden) return; pop.hidden = true; pop.className = ''; pop.style.cssText = ''; opener = null; const f = onClose; onClose = null; f?.(); }
 function openAt(el, kids, w, left) { if (opener === el && !pop.hidden) return closePop(); closePop(); opener = el; const b = el.getBoundingClientRect(); pop.replaceChildren(...kids); pop.hidden = false; pop.style.width = w + 'px'; const ph = Math.min(pop.offsetHeight, innerHeight - 100), below = el.closest('#opts,#top'); pop.style.left = G.clamp(left ? b.left - w - 10 : below ? b.left : b.right + 10, 8, innerWidth - w - 8) + 'px'; pop.style.top = G.clamp(below ? b.bottom + 6 : b.top - 20, 60, innerHeight - ph - 12) + 'px'; }
 export function openMid(kids, close) { closePop(); pop.className = 'mid'; pop.replaceChildren(h('button', { class: 'x', onclick: closePop, 'aria-label': 'Close' }, icon('x'), 'Close'), ...kids); pop.hidden = false; onClose = close; }
-let tilesCache = null, tilesTheme = '';
-function shapePop(el, f, left) {
-  if (!tilesCache || tilesTheme !== set.theme) { tilesTheme = set.theme; tilesCache = Object.fromEntries(Object.keys(SHAPES).map(k => [k, pic(k, 52)])); }
-  const copy = c => { const n = document.createElement('canvas'); n.width = c.width; n.height = c.height; n.getContext('2d').drawImage(c, 0, 0); return n; }, cats = {}; for (const [k, d] of Object.entries(SHAPES)) (cats[d.cat] ||= []).push(h('button', { onclick: () => { closePop(); f(k); } }, copy(tilesCache[k]), d.name));
-  openAt(el, Object.entries(cats).flatMap(([n, t]) => [h('h3', 0, n), h('div', { class: 'tiles' }, t)]), Math.min(590, innerWidth - 420), left);
+// Pictures of the shapes are drawn once, a few at a time, while the app has nothing else to do. One that is not ready yet appears a moment later.
+const tiles = {}; let tilesTheme = '', waiting = [], drawing = false;
+const fresh = () => { if (tilesTheme !== set.theme) { tilesTheme = set.theme; for (const n in tiles) delete tiles[n]; } };
+function drawTiles() { const t = performance.now(); while (waiting.length && performance.now() - t < 7) { const [k, n] = waiting.shift(); n.getContext('2d').drawImage(tiles[k] ||= pic(k, 52), 0, 0); } if (waiting.length) requestAnimationFrame(drawTiles); else drawing = false; }
+const tile = (k, size) => { fresh(); const n = document.createElement('canvas'); n.width = n.height = 104; if (size) n.style.cssText = `width:${size}px;height:${size}px`; if (tiles[k]) n.getContext('2d').drawImage(tiles[k], 0, 0); else { waiting.push([k, n]); if (!drawing) { drawing = true; requestAnimationFrame(drawTiles); } } return n; };
+export function warmTiles() { const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 6 }), 60)); idle(d => { fresh(); for (const k in SHAPES) { if (tiles[k]) continue; if (d.timeRemaining() < 3) break; tiles[k] = pic(k, 52); } if (Object.keys(SHAPES).some(k => !tiles[k])) warmTiles(); }); }
+function shapePop(el, f, left) { // basic shapes one by one, emblem shapes with all their versions next to each other
+  const go = k => () => { closePop(); f(k); }, basic = [], fams = []; for (const [k, d] of Object.entries(SHAPES)) { if (d.of) continue; const l = family(k); if (l.length < 2) basic.push(h('button', { onclick: go(k) }, tile(k), d.name)); else fams.push(h('div', { class: 'fam', style: `grid-column:span ${l.length}` }, h('span', 0, d.name), h('div', 0, l.map(n => h('button', { title: SHAPES[n].name, 'aria-label': SHAPES[n].name, onclick: go(n) }, tile(n)))))); }
+  openAt(el, [h('h3', 0, 'Basic shapes'), h('div', { class: 'tiles' }, basic), h('h3', 0, 'Emblem shapes, each with its other versions'), h('div', { class: 'fams' }, fams)], Math.min(790, innerWidth - (left ? 330 : 120)), left);
 }
 function place(objs) { // put a ready-made thing in the middle of what he is looking at
   const f = frame(objs), k = Math.min(S.doc.w, S.doc.h) / 1000, big = Math.max(f.w, f.h) * k > Math.min(S.doc.w, S.doc.h) * .95 ? .9 : 1, c = S.doc.objs.length ? viewCentre() : [S.doc.w / 2, S.doc.h / 2]; M.transform(M.snapshot(objs), { pivot: f.c, s: k * big, t: [c[0] - f.c[0], c[1] - f.c[1]] }); M.add(objs); emit('born', objs); setTool('select'); commit(); sound('place');

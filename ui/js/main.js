@@ -6,7 +6,7 @@ import { loadFont, FONTS } from './shapes.js';
 import { drawPage, toSVG, inkBox, STILL, pictureLoaded, bake } from './render.js';
 import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings } from './settings.js';
 import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw, calm } from './stage.js';
-import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror } from './panels.js';
+import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror, warmTiles } from './panels.js';
 import { build } from './presets.js';
 import { initWorld, world, play, nextPet } from './pets.js';
 import { choose, readPicture, pictureShape } from './import.js';
@@ -71,7 +71,7 @@ async function gallery() {
     ...(bin ? [] : [h('h2', { style: 'margin-top:0' }, 'Make something new'), h('div', { class: 'new' }, nb('Logo', 1000, 1000, 'main'), nb('Icon', 512, 512), nb('Wallpaper', 1920, 1080), nb('Thumbnail', 1280, 720), h('button', { onclick: pickFile }, 'Open a file', h('small', 0, 'SVG, PNG or JPG')))]),
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
-document.addEventListener('theme', () => { if (document.body.classList.contains('home')) { gallery(); world(); } });
+document.addEventListener('theme', () => { setTimeout(warmTiles, 1500); if (document.body.classList.contains('home')) { gallery(); world(); } });
 $('#unplay').addEventListener('click', () => play(false)); $('#nextpet').addEventListener('click', () => { sound('tick'); nextPet(); }); document.addEventListener('crown', () => toast('10 times! The pets of this theme wear crowns now.'));
 
 // ---------- export ----------
@@ -151,7 +151,7 @@ addEventListener('keydown', e => {
 
 // ---------- go ----------
 (async () => {
-  await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); initWorld(); await gallery(); world(); document.body.dataset.ready = '1';
+  await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); initWorld(); await gallery(); world(); document.body.dataset.ready = '1'; setTimeout(warmTiles, 900);
   const last = sessionStorage.getItem('open'), n = +sessionStorage.getItem('back') || 0; if (last && n < 3) { sessionStorage.setItem('back', n + 1); await open(last); toast('Something went wrong, so the app started itself again. Your art is safe.'); setTimeout(() => sessionStorage.removeItem('back'), 20000); } // only after a crash
   let fonts = false; const getFonts = () => { if (fonts || !(S.tool === 'text' || M.selected().some(o => o.k === 'text'))) return; fonts = true; const l = Object.keys(FONTS), next = () => { const k = l.shift(); if (k) loadFont(k).finally(() => requestIdleCallback(next, { timeout: 400 })); }; next(); }; on('tool', getFonts); on('sel', getFonts); // one by one, and only when he uses text
   window.__t = { S, M, G }; // for dev/test.js

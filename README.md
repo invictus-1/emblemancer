@@ -14,7 +14,7 @@ To get a newer version later, open Settings in the app and press **Check for upd
 | --- | --- |
 | Select | Move, resize and turn. The arrows turn with the shape, so a tilted shape never gets stretched. The angle is always shown. |
 | Nodes | Bend any shape by its dots |
-| Shapes | 37 shapes, each with its own sliders: moon phase, vortex blades, crown spikes… The colored ends of a slider go far past the normal limits. |
+| Shapes | 101 shapes, each with its own sliders: moon phase, vortex blades, crown spikes… Every emblem shape comes in three or more versions: a plain tower, an archery tower or a clock tower. The colored ends of a slider go far past the normal limits. |
 | Line | Draw a line, add dots with a counter, or use the line to erase |
 | Eraser | Rub out parts of any shape |
 | Cut | Use any shape to cut through everything below it, or stamp out pieces like a cookie cutter |
@@ -55,7 +55,7 @@ Open an [issue](https://github.com/invictus-1/emblemancer/issues) and describe w
 - `src/main.rs` is the Windows shell (WebView2). `cargo build --release` makes `target/release/Emblemancer.exe`.
 - `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js` and `extra.js` the surprises) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror, `ui/js/warp.js` the crazy sliders, and `ui/js/tunes.js` the songs.
 - `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) `ui/js/pets.js` and `ui/js/toys.js` belong to the themes. `ui/js/flair.js` animates the buttons.
-- To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`. Its sliders and menu picture appear by themselves.
+- To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`, or to `ui/js/versions.js` if it is another version of one. Its sliders and menu picture appear by themselves.
 - `dev/test.js` drives every tool. Copy it to `ui/test.js`, open a new logo in the preview and run `await (await import('/test.js')).default()` in the console.
 - `pwsh dev/release.ps1 1.0.1 "What changed"` builds and publishes a version. The update button then finds it.
 
