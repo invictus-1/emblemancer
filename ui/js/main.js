@@ -29,7 +29,7 @@ function picture(b, size, { type, quality, back, max }) { // b: the part of the 
 const pageBox = () => ({ x: 0, y: 0, w: S.doc.w, h: S.doc.h }), asURL = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 export function save() {
   clearTimeout(timer); if (!unsaved || !S.doc) return saving; unsaved = false; const d = S.doc; d.t = Date.now();
-  const used = new Set(d.objs.map(o => o.fill.img).filter(Boolean)), body = `{"objs":${M.packed()},${JSON.stringify({ ...d, objs: undefined, imgs: Object.fromEntries(Object.entries(d.imgs).filter(([k]) => used.has(k))) }).slice(1)}`;
+  const used = M.imgsIn(d.objs), body = `{"objs":${M.packed()},${JSON.stringify({ ...d, objs: undefined, imgs: Object.fromEntries(Object.entries(d.imgs).filter(([k]) => used.has(k))) }).slice(1)}`;
   cards[d.id] = { pic: '', ...cards[d.id], id: d.id, name: d.name, t: d.t, w: d.w, h: d.h }; extra();
   saving = saving.then(async () => { await kv.put('doc/' + d.id, body); await putCard(d.id); failed = false; if (!unsaved && S.doc === d) label('Saved'); }).catch(e => { unsaved = true; label('Not saved'); if (!failed) toast('Saving did not work, so it will keep trying: ' + e.message); failed = true; clearTimeout(timer); timer = setTimeout(save, 2000); });
   return saving;
@@ -146,7 +146,7 @@ addEventListener('keydown', e => {
   if (ctrl) { const f = { z: e.shiftKey ? M.redo : M.undo, y: M.redo, c: M.copySel, x: () => { M.copySel(); M.remove(); }, d: M.duplicate, a: () => M.select(S.doc.objs.filter(o => !o.lock && !o.hide).map(o => o.id)), g: e.shiftKey ? M.ungroup : M.group, e: exportPop, s: () => { save(); toast('Saved. (It also saves by itself.)'); } }[k]; if (f) { e.preventDefault(); f(); } return; }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.tool === 'nodes' && S.nodeSel) dropSelNode(); else if (S.tool === 'pull' && S.pullSel >= 0) { const o = M.selected()[0]; o.pulls = o.pulls.filter((_, i) => i !== S.pullSel); S.pullSel = -1; M.touch(o); commit(); emit('ui'); } else if (S.sel.length) M.remove(); return; }
   const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && S.sel.length) { e.preventDefault(); const m = e.shiftKey ? 10 : 1; M.shift(() => M.selected().forEach(o => { o.x += a[0] * m; o.y += a[1] * m; })); return; }
-  if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (k === 'i') pickFile(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
+  const join = { f: () => M.fuse('union'), a: () => M.cutApart(), b: () => M.unfuse() }[k]; if (join && !e.altKey && S.sel.length) { join(); return; } if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (k === 'i') pickFile(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
 });
 
 // ---------- go ----------

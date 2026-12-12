@@ -1,4 +1,5 @@
 // Storage, settings, themes and sounds.
+import { tune, setOwn, BEAT, HOME } from './tunes.js';
 export const NATIVE = location.hostname === 'emb.localhost';
 
 // ---------- storage: real files in the Windows app, IndexedDB when opened in a browser ----------
@@ -21,8 +22,9 @@ export async function saveFile(name, blob) { // returns where it went
 export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(name || ''), { method: 'POST' });
 
 // ---------- settings ----------
-export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', world: true, pets: {} };
-export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } }
+export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, pets: {} };
+export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } if (set.tune === 'mine') await loadSong(); }
+export const loadSong = async () => { try { const q = JSON.parse(await kv.get('settings/song') || 'null'); if (q?.parts?.length) setOwn(q); } catch { /* then there is no song yet */ } };
 let t; export function keepSettings() { clearTimeout(t); t = setTimeout(() => kv.put('settings/main', JSON.stringify(set)), 250); }
 
 // ---------- themes ----------
@@ -51,17 +53,35 @@ export function applyTheme(k = set.theme) {
   document.body.classList.toggle('still', !set.motion); document.body.classList.toggle('big', !!set.big);
 }
 
-// ---------- sounds: soft notes, made on the fly, no files. Every button press plays the next note of a gentle tune that never repeats ----------
-export const NOTES = { piano: 'Piano', box: 'Music box', harp: 'Harp' }; const TONE = { piano: { w: [0, 1, .45, .22, .13, .07, .05, .03, .02], len: 1.5, open: 7, up: 0, loud: 1 }, box: { w: [0, 1, 0, .04, .3, 0, 0, .1], len: 1.3, open: 14, up: 12, loud: .6 }, harp: { w: [0, 1, .6, .12, .05, .02], len: 1, open: 5, up: 0, loud: 1.05 } };
-const SCALE = [57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81]; let ac, nap, step = 5, last = 0, waves = {}; // five-note scale: any order sounds good
+// ---------- sounds: made on the fly, no files. Every button press plays the next note: of a gentle tune that never repeats, or of a real song ----------
+// w: how strong each overtone is. att: how fast a note starts. hold: it keeps sounding (bowed or blown) instead of fading away. vib: a trembling tone. drone: the low hum of a bagpipe
+export const NOTES = { piano: 'Piano', box: 'Music box', harp: 'Harp', violin: 'Violin', trumpet: 'Trumpet', bagpipe: 'Bagpipe' };
+const TONE = {
+  piano: { w: [0, 1, .45, .22, .13, .07, .05, .03, .02], len: 1.5, open: 7, up: 0, loud: 1 }, box: { w: [0, 1, 0, .04, .3, 0, 0, .1], len: 1.3, open: 14, up: 12, loud: .6 }, harp: { w: [0, 1, .6, .12, .05, .02], len: 1, open: 5, up: 0, loud: 1.05 },
+  violin: { w: [0, 1, .62, .5, .42, .2, .24, .12, .13, .08, .07, .05, .04], open: 6, up: 0, loud: .5, hold: true, att: .055, off: .13, vib: 5.6, deep: 13 }, trumpet: { w: [0, .75, 1, .92, .7, .5, .36, .25, .17, .11, .07, .04], open: 7, up: 0, loud: .54, hold: true, att: .03, off: .07, vib: 5, deep: 4, brass: true },
+  bagpipe: { w: [0, .5, .8, 1, .55, .75, .4, .45, .24, .2, .12, .1, .06], open: 12, up: 0, loud: .44, hold: true, att: .008, off: .03, vib: 0, drone: true },
+};
+const SCALE = [57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81]; let ac, nap, step = 5, last = 0, waves = {}, ringing = [], spot = 0; // five-note scale: any order sounds good
 const walk = () => { step += [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]; if (step < 1) step = 3; if (step > 10) step = 8; return SCALE[step]; };
 const PLAY = { tick: () => [[walk(), 0, .7]], pick: () => [[walk(), 0, .7]], place: () => [[60, 0, .9], [67, .09, .9]], paint: () => [[walk(), 0, .7], [walk(), .08, .6]], erase: () => [[57, 0, .8], [52, .1, .8]], cut: () => [[76, 0, .6], [69, .05, .7], [57, .1, .9]], snap: () => [[67, 0, .8], [74, .07, .8]], fuse: () => [[57, 0, .7], [64, .05, .7], [69, .1, .7], [76, .15, .8]], pet: () => [[76, 0, .6], [81, .08, .6]], save: () => [[67, 0, .7], [72, .09, .7], [76, .18, .8]] };
 export const quietFor = () => performance.now() - last; // how long ago the last sound was
-export function sound(n) {
-  last = performance.now(); if (!set.sound || !set.vol || !PLAY[n]) return; ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume(); clearTimeout(nap); nap = setTimeout(() => ac.suspend(), 3000); // no sound running while nothing happens
-  const T = TONE[set.notes] || TONE.piano, w = waves[set.notes] ||= ac.createPeriodicWave(new Float32Array(T.w.length), new Float32Array(T.w));
-  for (const [m, at, v] of PLAY[n]()) {
-    const f = 440 * 2 ** ((m + T.up - 69) / 12), t = ac.currentTime + .005 + at, p = set.vol / 100 * .2 * v * T.loud, o = ac.createOscillator(), q = ac.createBiquadFilter(), g = ac.createGain(); o.setPeriodicWave(w); o.frequency.value = f; q.frequency.setValueAtTime(f * T.open, t); q.frequency.exponentialRampToValueAtTime(f * 1.8, t + .5);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(p, t + .006); g.gain.exponentialRampToValueAtTime(p * .38, t + .2); g.gain.exponentialRampToValueAtTime(.0001, t + T.len); o.connect(q).connect(g).connect(ac.destination); o.start(t); o.stop(t + T.len + .02);
+export const rewind = () => { spot = 0; };
+function note(T, w, m, t, v, dur, low) { // one note. low: a bagpipe's hum
+  const f = 440 * 2 ** ((m + T.up - 69) / 12), p = set.vol / 100 * .2 * v * T.loud, o = ac.createOscillator(), q = ac.createBiquadFilter(), g = ac.createGain(); o.setPeriodicWave(w); o.frequency.value = f; let end;
+  if (!T.hold) { end = t + T.len; q.frequency.setValueAtTime(f * T.open, t); q.frequency.exponentialRampToValueAtTime(f * 1.8, t + .5); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(p, t + .006); g.gain.exponentialRampToValueAtTime(p * .38, t + .2); g.gain.exponentialRampToValueAtTime(.0001, end); }
+  else {
+    end = t + dur + T.off; q.frequency.setValueAtTime(f * (T.brass ? 1.6 : T.open), t); if (T.brass) { q.frequency.linearRampToValueAtTime(f * T.open, t + .07); q.frequency.linearRampToValueAtTime(f * 4, t + .25); o.detune.setValueAtTime(-35, t); o.detune.linearRampToValueAtTime(0, t + .05); }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(p, t + (low ? .05 : T.att)); g.gain.setValueAtTime(p * (T.drone ? 1 : .85), Math.max(t + T.att + .01, t + dur)); g.gain.linearRampToValueAtTime(0, end + (low ? .15 : 0)); if (low) end += .15;
+    if (T.vib && dur > .22) { const l = ac.createOscillator(), d = ac.createGain(); l.frequency.value = T.vib; d.gain.setValueAtTime(0, t); d.gain.linearRampToValueAtTime(T.deep, t + .3); l.connect(d).connect(o.detune); l.start(t); l.stop(end + .02); }
+    if (T.drone && !low && t > 0) { o.frequency.setValueAtTime(f * 1.335, t); o.frequency.setValueAtTime(f, t + .028); } // the quick little flick a piper plays before a note
   }
+  o.connect(q).connect(g).connect(ac.destination); o.start(t); o.stop(end + .02); ringing.push({ g, end }); return end;
+}
+export function sound(n, many = 1) { // many: how many beats of the tune to play (only to let him hear a tune in Settings)
+  const idle = performance.now() - last; last = performance.now(); if (!set.sound || !set.vol || !PLAY[n]) return; ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume();
+  const T = TONE[set.notes] || TONE.piano, w = waves[set.notes] ||= ac.createPeriodicWave(new Float32Array(T.w.length), new Float32Array(T.w)), now = ac.currentTime + .005, song = tune(set.tune); let end = now, l = [];
+  if (song?.length) { if (idle > 25000) spot = 0; const B = BEAT[set.tune]; for (let i = 0; i < many; i++) for (const [m, at, d] of song[spot++ % song.length]) l.push([m, (i + at) * B, .9, Math.max(.1, d * B * (T.hold ? .97 : 1))]); } else l = PLAY[n]().map(([m, at, v]) => [m, at, v, T.drone ? .3 : .34]);
+  ringing = ringing.filter(q => q.end > now); if (song?.length || T.hold) for (const q of ringing) { q.g.gain.cancelAndHoldAtTime(now); q.g.gain.setTargetAtTime(0, now, .025); } // the next beat takes over from the last one
+  for (const [m, at, v, d] of l) end = Math.max(end, note(T, w, m, now + at, v, d)); if (T.drone) { const h = HOME[set.tune] || (set.tune === 'mine' && song ? 48 + song[0][0][0] % 12 : 57), z = end - now + .1; note(T, w, h - 12, now, .34, z, true); note(T, w, h, now, .2, z, true); }
+  clearTimeout(nap); nap = setTimeout(() => ac.suspend(), Math.max(3000, (end - now) * 1000 + 600)); // no sound running while nothing happens
 }

@@ -1,12 +1,13 @@
 // Every shape is a small function: sliders in, contours out, centred on 0,0 inside a w × h box.
 // To add a shape, add one entry to SHAPES. Its sliders and menu picture appear by themselves.
-import { TAU, rad, clamp, lerp, dist, node, poly, roundPoly, arcNodes, ellipse, smooth, fit, fitPts, scale, xf, move, spin, union, cut, overlap, tidy, bounds } from './geom.js';
+import { TAU, rad, clamp, lerp, dist, node, poly, roundPoly, arcNodes, ellipse, smooth, fit, fitPts, scale, xf, move, spin, union, cut, overlap, tidy, bounds, bool, heap } from './geom.js';
 
 const PI = Math.PI, up = -PI / 2;
 const polar = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
 const s = (label, min, max, def, unit = '', step = 1) => ({ label, min, max, def, unit, step });
 const pct = (label, def, min = 0, max = 100) => s(label, min, max, def, '%');
 const rnd = (w, h, v) => Math.min(w, h) / 2 * v / 100;
+const joinAll = (r, l, most = 16) => l.length > most ? bool(r, heap(l.flat()), 'union', true) || l.reduce((a, b) => union(a, b), r) : l.reduce((a, b) => union(a, b), r); // a lot of pieces go in with one step, so big numbers stay quick
 const closed = n => ({ c: true, n });
 const mirror = cs => scale(cs, -1, 1);
 const put = (c, x, y, d) => xf([c], [Math.cos(rad(d)), Math.sin(rad(d)), -Math.sin(rad(d)), Math.cos(rad(d)), x, y])[0];
@@ -89,7 +90,7 @@ export const SHAPES = {
   cross: { name: 'Cross', cat: 'Basic shapes', p: { thick: pct('Thickness', 30, 5, 90), bar: pct('Bar height', 0, -80, 80), flare: pct('Flared ends', 0), round: pct('Round corners', 0) },
     f(w, h, p) {
       const W = w / 2, H = h / 2, t = Math.min(W, H) * p.thick / 100, y = clamp(H * p.bar / 100, -H + t, H - t);
-      const e = Math.min(W, t * (1 + p.flare / 100 * 1.6)), v = Math.min(e, H - y, H + y);
+      const e = Math.min(W * Math.max(1, p.flare / 100), t * (1 + p.flare / 100 * 1.6)), v = p.flare > 100 ? e : Math.min(e, H - y, H + y);
       return [roundPoly([[-t, y - t], [-e, -H], [e, -H], [t, y - t], [W, y - v], [W, y + v], [t, y + t], [e, H], [-e, H], [-t, y + t], [-W, y + v], [-W, y - v]], rnd(w, h, p.round * .35))];
     } },
   drop: { name: 'Drop', cat: 'Basic shapes', ar: .72, p: { sharp: pct('Sharpness', 60), lean: pct('Lean', 0, -100, 100) },
@@ -128,13 +129,13 @@ export const SHAPES = {
     } },
   vortex: { name: 'Vortex', cat: 'Emblem shapes', p: { blades: s('Blades', 2, 16, 5), twist: s('Twist', -360, 360, 140, '°'), thick: pct('Blade thickness', 55, 10), core: pct('Middle size', 18, 0, 60), hole: pct('Hole', 0, 0, 50) },
     f(w, h, p) {
-      const n = p.blades, tw = rad(p.twist), wd = TAU / n * p.thick / 100, g = Math.sign(p.twist) || 1, N = 7, A = [], B = [];
+      const n = p.blades, tw = rad(p.twist), wd = TAU / n * p.thick / 100, g = Math.sign(p.twist) || 1, N = Math.max(7, Math.ceil(Math.abs(p.twist) / 40)), A = [], B = [];
       for (let i = 0; i <= N; i++) {
         const q = lerp(.04, 1, i / N), a = tw * q, sm = i > 0 && i < N ? 1 : 0;
         A.push([...polar(a, q), sm]); if (i < N) B.unshift([...polar(a - g * wd * (1 - Math.pow(q, 2.2)), q), sm]);
       }
       const blade = [blob(A.concat(B))]; let r = p.core ? [ellipse(0, 0, p.core / 100)] : [];
-      for (let i = 0; i < n; i++) r = union(r, spin(blade, 360 * i / n));
+      r = joinAll(r, range(n, i => spin(blade, 360 * i / n)));
       return scale(p.hole ? cut(r, [ellipse(0, 0, p.hole / 100)]) : r, w / 2, h / 2);
     } },
   spiral: { name: 'Spiral', cat: 'Emblem shapes', p: { turns: s('Turns', 1, 8, 3, '', .25), thick: pct('Thickness', 50, 5, 95), taper: pct('Thin in the middle', 60) },
@@ -185,7 +186,7 @@ export const SHAPES = {
     } },
   horns: { name: 'Horns', cat: 'Emblem shapes', ar: 1.8, p: { curve: s('Curl', 10, 250, 110, '°'), thick: pct('Thickness', 55, 10), gap: pct('Space between', 35) },
     f(w, h, p) {
-      const N = 9, st = 1.6 / N, pts = [], t = p.thick / 100 * .34; let x = .15 + p.gap / 100 * .6, y = 0, a = rad(12);
+      const N = Math.max(9, Math.ceil(Math.abs(p.curve) / 25)), st = 1.6 / N, pts = [], t = p.thick / 100 * .34; let x = .15 + p.gap / 100 * .6, y = 0, a = rad(12);
       for (let i = 0; i <= N; i++) { pts.push([x, y]); x += Math.cos(a) * st; y += Math.sin(a) * st; a -= rad(p.curve) / N; }
       const H = [ribbon(pts, q => t * Math.pow(1 - q, .75))]; return fit(H.concat(mirror(H)), w, h);
     } },
@@ -194,7 +195,7 @@ export const SHAPES = {
       const n = p.spikes, f = 1 - p.flare / 200, d = 1.4 * p.depth / 100, by = 1.08, g = p.band / 100, X = i => lerp(-1, 1, i / (n - 1)), q = [[f, by], [-f, by]];
       for (let i = 0; i < n; i++) { q.push([X(i), Math.abs(X(i)) * .18]); if (i < n - 1) q.push([X(i) + 1 / (n - 1), Math.min(d + .1, by - .1)]); }
       const band = [poly([[-f, by + g], [f, by + g], [f, 1.4 + g], [-f, 1.4 + g]])]; let r = g ? [poly(q), ...band] : union([poly(q)], band);
-      if (p.balls) for (let i = 0; i < n; i++) r = union(r, [ellipse(X(i), Math.abs(X(i)) * .18, p.balls / 100 * .2)]);
+      if (p.balls) r = joinAll(r, range(n, i => [ellipse(X(i), Math.abs(X(i)) * .18, p.balls / 100 * .2)]), 11);
       return fit(r, w, h);
     } },
   flame: { name: 'Flame', cat: 'Emblem shapes', ar: .8, p: { sway: pct('Sway', 30, -100, 100), tongues: pct('Side flames', 60), core: pct('Inner flame', 45, 0, 90) },
@@ -234,7 +235,7 @@ export const SHAPES = {
       for (let i = 0; i < n; i++) { const a = lerp(a0 - 8, a1, (i + .4) / n), k = lerp(1, .75, i / n); leaf(a, -p.angle, k); leaf(a, p.angle, k); }
       leaf(a1, 0, .7);
       const stem = closed(arcNodes(0, 0, R + .015, R + .015, rad(a1), rad(a0)).concat(arcNodes(0, 0, R - .015, R - .015, rad(a0), rad(a1)))); let r = [stem];
-      for (const l of L) r = union(r, [l]);
+      r = joinAll(r, L.map(l => [l]), 33);
       return scale(union(r, mirror(r)), w / 2, h / 2);
     } },
   claws: { name: 'Claw marks', cat: 'Emblem shapes', ar: .95, p: { count: s('How many', 1, 7, 3), curve: pct('Curve', 35, -100, 100), thick: pct('Thickness', 45, 10), lean: s('Lean', -60, 60, 20, '°') },
@@ -248,7 +249,7 @@ export const SHAPES = {
     f(w, h, p) {
       const t = p.thick / 100; let a = [poly([[-t / 2, 0], [-t / 2, -1 + t / 2], [0, -1], [t / 2, -1 + t / 2], [t / 2, 0]])];
       for (let i = 0; i < p.twigs; i++) { const y = -lerp(.35, .82, p.twigs > 1 ? i / (p.twigs - 1) : .5), l = p.len / 100 * .42 * (1 - i / p.twigs * .45); a = union(a, [bar([0, y], [l * .8, y - l * .6], t)], [bar([0, y], [-l * .8, y - l * .6], t)]); }
-      let r = a; for (let i = 1; i < p.arms; i++) r = union(r, spin(a, 360 * i / p.arms));
+      let r = a; r = joinAll(r, range(p.arms - 1, i => spin(a, 360 * (i + 1) / p.arms)), 12);
       return scale(r, w / 2, h / 2);
     } },
   flower: { name: 'Flower', cat: 'Emblem shapes', p: { petals: s('Petals', 3, 20, 6), width: pct('Petal width', 90, 20, 150), sharp: pct('Pointed petals', 0), hole: pct('Middle hole', 18, 0, 60) },
@@ -297,12 +298,25 @@ export const SHAPES = {
     f(w, h, p) {
       const z = p.size / 100 / p.toes, r = [curve([0, -.12], [.35, -.12, .5, .22, .68, .42], [.88, .68, .62, .98, .34, .9], [.12, .84, -.12, .84, -.34, .9], [-.62, .98, -.88, .68, -.68, .42], [-.5, .22, -.35, -.12, 0, -.12])];
       for (let i = 0; i < p.toes; i++) {
-        const a = lerp(-152, -28, i / (p.toes - 1)), [x, y] = polar(rad(a), .9), [cx, cy] = polar(rad(a), z * 1.25);
+        const a = lerp(-152, -28, p.toes > 1 ? i / (p.toes - 1) : .5), [x, y] = polar(rad(a), .9), [cx, cy] = polar(rad(a), z * 1.25);
         r.push(put(ellipse(0, 0, z * .75, z * 1.1), x, y + .35, a + 90)); if (p.claws) r.push(put(poly([[-z * .35, 0], [0, -p.claws / 200], [z * .35, 0]]), x + cx, y + .35 + cy, a + 90));
       }
       return fit(r, w, h);
     } },
 };
+// How far the wild ends of each slider go, beyond the normal part above.
+const WILD = {
+  square: { round: [-100, 100], slant: [-400, 400] }, circle: { slice: [1, 100], hole: [0, 250] }, triangle: { round: [-100, 100], lean: [-600, 600] }, polygon: { sides: [3, 60], round: [-100, 100] }, diamond: { round: [-100, 100], mid: [-400, 400], pinch: [0, 300] },
+  star: { points: [2, 100], depth: [-200, 300], round: [-300, 300], twist: [-1500, 1500] }, heart: { dip: [-200, 300], plump: [-200, 400] }, arrow: { head: [1, 250], shaft: [1, 400], barb: [-300, 300], notch: [-300, 300], round: [-250, 250] }, cross: { thick: [1, 200], bar: [-100, 100], flare: [-200, 400], round: [-250, 250] },
+  drop: { sharp: [-200, 400], lean: [-500, 500] }, chevron: { count: [1, 40], thick: [2, 300], point: [-300, 300] }, cloud: { bumps: [3, 30], puff: [0, 400] }, shield: { top: [-500, 500], point: [-300, 400], waist: [-400, 400], horn: [-300, 600] }, moon: { phase: [1, 100], wrap: [-90, 98] },
+  vortex: { blades: [1, 30], twist: [-1800, 1800], thick: [2, 400], core: [0, 250], hole: [0, 90] }, spiral: { turns: [.25, 20], thick: [1, 300], taper: [-300, 300] }, gear: { teeth: [2, 90], depth: [-100, 180], width: [2, 300], taper: [-300, 300], hole: [0, 300] }, sun: { rays: [1, 120], len: [-100, 300], width: [1, 500], gap: [0, 300], curl: [-1200, 1200], hole: [0, 170] },
+  eye: { open: [2, 400], iris: [5, 400], pupil: [0, 200], slit: [-300, 120], tilt: [-400, 400] }, skull: { eyes: [5, 200], angry: [-300, 400], jaw: [10, 250], long: [-30, 400], teeth: [0, 24] }, wing: { feathers: [1, 30], spread: [-180, 360], width: [5, 400], sharp: [-200, 200] }, horns: { curve: [-720, 900], thick: [2, 400], gap: [-100, 500] },
+  crown: { spikes: [2, 40], depth: [-100, 300], flare: [-300, 300], balls: [0, 400], band: [0, 150] }, flame: { sway: [-500, 500], tongues: [-300, 500], core: [0, 200] }, sword: { blade: [2, 500], guard: [5, 400], curve: [-500, 500], grip: [3, 85], groove: [0, 100] }, axe: { size: [5, 300], hook: [-300, 500], spike: [0, 600] },
+  banner: { bend: [-500, 500], tail: [2, 150], notch: [-200, 300], drop: [-200, 400] }, laurel: { leaves: [1, 30], size: [5, 500], open: [0, 350], angle: [-180, 180] }, claws: { count: [1, 24], curve: [-500, 500], thick: [2, 400], lean: [-180, 180] }, snow: { arms: [2, 30], thick: [.5, 60], twigs: [0, 12], len: [-300, 400] },
+  flower: { petals: [2, 40], width: [5, 500], sharp: [-200, 300], hole: [0, 160] }, leaf: { bend: [-500, 500], vein: [0, 400] }, bolt: { zig: [-200, 400], thick: [3, 400], bends: [1, 16] }, gem: { top: [-100, 300], height: [-50, 150], gap: [0, 250] }, tower: { teeth: [1, 16], flare: [-200, 98], door: [0, 190] },
+  mountain: { peaks: [1, 24], rough: [-200, 250], snow: [0, 100] }, paw: { toes: [1, 14], size: [5, 400], claws: [-200, 600] },
+};
+for (const [k, l] of Object.entries(WILD)) for (const [n, [lo, hi]] of Object.entries(l)) Object.assign(SHAPES[k].p[n], { lo, hi });
 export const defaults = k => Object.fromEntries(Object.entries(SHAPES[k]?.p || {}).map(([n, d]) => [n, d.def]));
 
 // ---------- text ----------

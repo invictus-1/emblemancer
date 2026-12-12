@@ -118,7 +118,7 @@ function drawUI(now) {
   if (Mir.mode()) { // the mirror line, and the twins of what is selected
     const c = scr(Mir.middle()); ux.globalAlpha = .55; ux.strokeStyle = C.acc; ux.lineWidth = 1.5; ux.setLineDash([10, 7]); if (Mir.mode() & 1) { line([[c[0], 0], [c[0], H]]); ux.stroke(); } if (Mir.mode() & 2) { line([[0, c[1]], [W, c[1]]]); ux.stroke(); } ux.setLineDash([]); for (const o of s) for (const t of Mir.twins(o)) if (!S.sel.includes(t.id)) trace(t, C.acc, 1.5); ux.globalAlpha = 1;
   }
-  if (drag?.draw) drag.draw(); if (drag?.fit) trace(drag.fit, C.ink, 2); if (drag?.tip && s.length) { const h = handles(frame(s)); badge([h.c[0], Math.max(...h.box.map(p => p[1])) + 34], drag.tip, C.ink, C.bg); }
+  if (drag?.draw) drag.draw(); if (drag?.pin) { const p = scr(drag.pin); dot(p, 11, null, C.ink, 2); dot(p, 5, C.acc, C.accInk); } if (drag?.fit) trace(drag.fit, C.ink, 2); if (drag?.tip && s.length) { const h = handles(frame(s)); badge([h.c[0], Math.max(...h.box.map(p => p[1])) + 34], drag.tip, C.ink, C.bg); }
   for (const [a, b] of drag?.rules || []) { const p = scr(a), q = scr(b); line([p, q]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; ux.setLineDash([4, 4]); ux.stroke(); ux.setLineDash([]); badge([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 22], `${degText(deg(Math.atan2(a[1] - b[1], b[0] - a[0])))}  ·  ${Math.round(dist(a, b))}`, C.panel, C.ink); }
   if (S.tool === 'select' && s.length) {
     const f = frame(s), h = handles(f); ux.strokeStyle = C.acc; ux.lineWidth = 1.5; line(h.box, true); ux.stroke(); if (s.length > 1) s.forEach(o => trace(o, C.acc, 1));
@@ -158,13 +158,41 @@ function edgeOf(o, p, ends) { // closest place on an object's edge, in page coor
   if (n.P.c ? G.inside(g.polys, [n.x + nx * e, n.y + ny * e]) : (q[0] - n.x) * nx + (q[1] - n.y) * ny < 0) { nx = -nx; ny = -ny; }
   const a = ap(m, [sg[0], sg[1]]), b = ap(m, [sg[6], sg[7]]); return { o, d: n.d, p: ap(m, [n.x, n.y]), n: ap(turn, [nx, ny]), tan: ap(turn, [n.tx, n.ty]), in: n.P.c && G.inside(g.polys, q), closed: n.P.c, get polys() { return G.flatten(xf(g.cs, m)); }, straight: st, seg: st ? [a, b] : null, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], len: dist(a, b) };
 }
-function stick(p, not) { // pull a line end onto the nearest edge or corner
-  if (!S.line.stick) return null; let best = null, bd = px(12);
+const stick = (p, not) => S.line.stick ? cling(p, not) : S.magnet ? corner(p, new Set([not])) : null;
+function cling(p, not) { // pull a line end onto the nearest edge or corner
+  let best = null, bd = px(12);
   for (const o of S.doc.objs) { if (o.hide || o.id === not) continue; const b = M.worldBox(o); if (p[0] < b.x0 - bd || p[0] > b.x1 + bd || p[1] < b.y0 - bd || p[1] > b.y1 + bd) continue; const m = mat(o), q = ap(inv(m), p); for (const c of geo(o).cs) for (const n of c.n) { const d = dist(n, q) * .7; if (d < bd) { bd = d; best = ap(m, n); } } if (bd > px(5) || !best) { const n = G.nearest(geo(o).polys, q); if (n.d < bd) { bd = n.d; best = ap(m, [n.x, n.y]); } } } return best;
 }
-function magnet(f, t, range = 7) { // line up with other objects and the page
-  guides = []; if (!S.magnet) return t; const R = rad(f.r), w = Math.abs(f.w * Math.cos(R)) + Math.abs(f.h * Math.sin(R)), h = Math.abs(f.w * Math.sin(R)) + Math.abs(f.h * Math.cos(R)), c = [f.c[0] + t[0], f.c[1] + t[1]];
-  const near = [[], []]; const add = (b, k) => { near[0].push([b.x0, b], [(b.x0 + b.x1) / 2, b, k], [b.x1, b]); near[1].push([b.y0, b], [(b.y0 + b.y1) / 2, b, k], [b.y1, b]); }; add({ x0: 0, y0: 0, x1: S.doc.w, y1: S.doc.h }, 1); for (const b of drag.boxes) add(b); drag.tip = '';
+// ---------- corners: the dots, tips and line ends that the magnet can hold on to. Spikes made with Pull count too ----------
+const TIPS = new WeakMap(); // worked out once for every version of an outline
+function tips(o, most = 240) { // sharp corners and line ends first, then the other dots
+  const g = geo(o); let l = TIPS.get(g); if (!l) { const sharp = [], soft = []; for (const c of g.cs) c.n.forEach((n, i) => ((!c.c && (!i || i === c.n.length - 1)) || !M.isSmooth(n) ? sharp : soft).push([n[0], n[1]])); for (const u of o.pulls || []) sharp.unshift(u.t); TIPS.set(g, l = sharp.concat(soft)); } return l.length > most ? l.slice(0, most) : l;
+}
+const tipsAt = (o, most) => { const m = mat(o); return tips(o, most).map(p => ap(m, p)); };
+function corner(p, not, range = 10) { // the closest corner of any other shape to this place
+  let best = null, bd = px(range); for (const o of S.doc.objs) { if (o.hide || not?.has(o.id)) continue; const b = M.worldBox(o); if (p[0] < b.x0 - bd || p[0] > b.x1 + bd || p[1] < b.y0 - bd || p[1] > b.y1 + bd) continue; for (const q of tipsAt(o, 2000)) { const d = dist(p, q); if (d < bd) { bd = d; best = q; } } } return best;
+}
+function cornersFor(s, ids) { // ready-made lists for a whole drag: the corners that move, and the ones that stand still, sorted from left to right
+  const still = S.doc.objs.filter(o => !ids.has(o.id) && !o.hide && !o.ref), own = s.flatMap(o => tipsAt(o, Math.ceil(240 / s.length)).map(p => [p[0], p[1], o])), all = []; for (const o of still) for (const p of tipsAt(o)) { all.push([p[0], p[1], o]); if (all.length > 20000) break; }
+  return { own, all: all.sort((a, b) => a[0] - b[0]), still, from: new Map(s.map(o => [o, [o.x, o.y]])) };
+}
+function grip(K, t, range) { // corner on corner
+  let best = null, bd = px(range); const A = K.all; if (!A.length) return null;
+  for (const p of K.own) { const x = p[0] + t[0], y = p[1] + t[1]; let lo = 0, hi = A.length; while (lo < hi) { const m = (lo + hi) >> 1; if (A[m][0] < x - bd) lo = m + 1; else hi = m; } for (; lo < A.length && A[lo][0] <= x + bd; lo++) { const q = A[lo], d = Math.hypot(q[0] - x, q[1] - y); if (d < bd) { bd = d; best = { t: [q[0] - p[0], q[1] - p[1]], at: [q[0], q[1]] }; } } } return best;
+}
+function touchAt(K, t, range) { // a corner against an edge: a spike that touches a side, or a side that touches a spike
+  let best = null, bd = px(range); const b = [Infinity, Infinity, -Infinity, -Infinity], own = K.own.length > 60 ? K.own.slice(0, 60) : K.own; for (const p of K.own) { b[0] = Math.min(b[0], p[0] + t[0]); b[1] = Math.min(b[1], p[1] + t[1]); b[2] = Math.max(b[2], p[0] + t[0]); b[3] = Math.max(b[3], p[1] + t[1]); }
+  const hold = (o, shift, pts, k) => { const m = mat(o), I = inv(m), polys = geo(o).polys; for (const p of pts) { const n = G.nearest(polys, ap(I, [p[0] + shift[0], p[1] + shift[1]])); if (n.d < bd) { bd = n.d; const e = ap(m, [n.x, n.y]), v = [e[0] - p[0] - shift[0], e[1] - p[1] - shift[1]]; best = { t: [t[0] + v[0] * k, t[1] + v[1] * k], at: k > 0 ? e : p }; } } };
+  let left = 8; for (const o of K.still) { const q = M.worldBox(o); if (q.x1 < b[0] - bd || q.x0 > b[2] + bd || q.y1 < b[1] - bd || q.y0 > b[3] + bd) continue; if (!left--) break; hold(o, t, own, 1); const his = tipsAt(o, 60); for (const a of new Set(own.map(p => p[2]))) hold(a, [a.x - K.from.get(a)[0] - t[0], a.y - K.from.get(a)[1] - t[1]], his, -1); } return best;
+}
+function magnet(f, t, range = 7) { // first corner on corner, then whichever is closer: lined up with other objects and the page, or a corner on an edge
+  guides = []; drag.pin = null; drag.tip = ''; if (!S.magnet) return t; const K = drag.corners;
+  const g = K && grip(K, t, range + 3); if (g) { drag.pin = g.at; drag.tip = 'Corner to corner'; return g.t; }
+  const l = lineUp(f, t, range), r = K && touchAt(K, t, range - 1); if (r && !(guides.length && ([0, 1].some(i => Math.abs(r.t[1 - i] - t[1 - i]) < .01 && Math.abs(r.t[i] - l[i]) < .01) || dist(l, t) < dist(r.t, t)))) { guides = []; drag.pin = r.at; drag.tip = 'Touching'; return r.t; } return l;
+}
+function lineUp(f, t, range) {
+  const R = rad(f.r), w = Math.abs(f.w * Math.cos(R)) + Math.abs(f.h * Math.sin(R)), h = Math.abs(f.w * Math.sin(R)) + Math.abs(f.h * Math.cos(R)), c = [f.c[0] + t[0], f.c[1] + t[1]];
+  const near = [[], []]; const add = (b, k) => { near[0].push([b.x0, b], [(b.x0 + b.x1) / 2, b, k], [b.x1, b]); near[1].push([b.y0, b], [(b.y0 + b.y1) / 2, b, k], [b.y1, b]); }; add({ x0: 0, y0: 0, x1: S.doc.w, y1: S.doc.h }, 1); for (const b of drag.boxes) add(b);
   const out = [...t], flat = [null, null]; [w, h].forEach((sz, i) => { let bd = px(range), best = null; for (const [v, b, k] of near[i]) for (const e of [0, -sz / 2, sz / 2]) { const d = Math.abs(c[i] + e - v) - (k && !e ? px(2) : 0); if (d < bd) { bd = d; best = [v - e - c[i], v, b]; } } if (best) { flat[i] = Math.abs(best[0]); out[i] += best[0]; const b = best[2], oc = c[1 - i], lo = Math.min(i ? b.x0 : b.y0, oc - (i ? w : h) / 2), hi = Math.max(i ? b.x1 : b.y1, oc + (i ? w : h) / 2); const l = i ? [[lo, best[1]], [hi, best[1]]] : [[best[1], lo], [best[1], hi]]; l.axis = i; guides.push(l); } });
   [w, h].forEach((sz, i) => { // even gaps: the same space as between two neighbours, or right between them
     const lo = i ? 'y0' : 'x0', hi = i ? 'y1' : 'x1', l2 = i ? 'x0' : 'y0', h2 = i ? 'x1' : 'y1', o = c[1 - i] + out[1 - i] - t[1 - i], z = (i ? w : h) / 2, row = drag.boxes.filter(b => b[l2] < o + z && b[h2] > o - z).sort((a, b) => a[lo] - b[lo]); let bd = Math.min(px(range), flat[i] ?? Infinity), best = null; // only when it is closer than lining up
@@ -179,14 +207,14 @@ function fitPlaces(f, ids) {
   const I = trs(0, 0, -f.r), at = q => ap(I, [q[0] - f.c[0], q[1] - f.c[1]]), page = [[0, 0], [S.doc.w, 0], [S.doc.w, S.doc.h], [0, S.doc.h]].map(at), out = [];
   const box = l => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of l) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); } return b; };
   if (M.near90(f.r)) out.push({ b: box(page), polys: [], page: true });
-  for (const o of S.doc.objs) { if (ids.has(o.id) || o.hide || o.ref) continue; const m = mat(o), polys = geo(o).polys.map(P => { const l = P.pts.map(p => at(ap(m, p))); return P.c && l.length ? [...l, l[0]] : l; }), q = frame([o]); out.push({ o, polys, b: box(polys.flat()), w: q.w, h: q.h, same: M.near90(o.r - f.r), side: Math.round((o.r - f.r) / 90) % 2 !== 0 }); } return out;
+  for (const o of S.doc.objs) { if (ids.has(o.id) || o.hide || o.ref) continue; const m = mat(o), polys = geo(o).polys.map(P => { const l = P.pts.map(p => at(ap(m, p))); return P.c && l.length ? [...l, l[0]] : l; }), q = frame([o]); out.push({ o, polys, b: box(polys.flat()), w: q.w, h: q.h, tips: tipsAt(o, 24).map(at), same: M.near90(o.r - f.r), side: Math.round((o.r - f.r) / 90) % 2 !== 0 }); } return out;
 }
 function fitTo(places, i, dir, v, half, mid, size, range) { // i: 0 = sideways, 1 = up and down. v: where the moving side is now, seen along dir. mid: how far along that side the handle sits
   let bd = range, best = null; const j = 1 - i, T = (u, text, o, bias = 0) => { const d = Math.abs(u * dir - v) + bias; if (u * dir > 2 - half.grow && d < bd) { bd = d; best = { v: u * dir, text, o }; } };
   for (const p of places) {
     if (p.page) { T(p.b[i], 'Page edge'); T(p.b[i + 2], 'Page edge'); T((p.b[i] + p.b[i + 2]) / 2, 'Page middle'); continue; } if (p.b[i] * dir > v + range * 9 && p.b[i + 2] * dir > v + range * 9 && !p.same) continue;
     let lo = Infinity, hi = -Infinity; for (const P of p.polys) for (let k = 0; k + 1 < P.length; k++) { const a = P[k], b = P[k + 1]; for (const L of [-half.side, half.side, mid]) if ((a[j] - L) * (b[j] - L) < 0) { const u = a[i] + (b[i] - a[i]) * (L - a[j]) / (b[j] - a[j]); if (L === mid) T(u, 'Touching', p.o, -range * .2); else { lo = Math.min(lo, u); hi = Math.max(hi, u); } } if (Math.abs(a[j]) < half.side) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); } }
-    if (lo < Infinity) { T(lo, 'Touching', p.o, -range * .1); T(hi, 'Touching', p.o, -range * .1); } T(p.b[i], 'Lined up', p.o); T(p.b[i + 2], 'Lined up', p.o); T((p.b[i] + p.b[i + 2]) / 2, 'Lined up', p.o, range * .3);
+    if (lo < Infinity) { T(lo, 'Touching', p.o, -range * .1); T(hi, 'Touching', p.o, -range * .1); } T(p.b[i], 'Lined up', p.o); T(p.b[i + 2], 'Lined up', p.o); T((p.b[i] + p.b[i + 2]) / 2, 'Lined up', p.o, range * .3); for (const c of p.tips) T(c[i], 'Lined up with a corner', p.o, range * .35);
     if (p.same) { const z = (p.side ? !i : i) ? p.h : p.w, u = size(z); if (u != null) T(u * dir, i ? 'Same height' : 'Same width', p.o, range * .15); }
   }
   return best;
@@ -211,11 +239,11 @@ function selectDown(p, e) {
 }
 function moveDrag(p, click, inFrame) {
   const s = selected(), snap = M.snapshot(s), f = frame(s), ids = new Set(M.hook.all(s).map(o => o.id)); let go = false;
-  return { settle: solo(s), boxes: S.doc.objs.filter(o => !ids.has(o.id) && !o.hide).map(M.worldBox),
+  let K = null; return { settle: solo(s), boxes: S.doc.objs.filter(o => !ids.has(o.id) && !o.hide).map(M.worldBox), get corners() { return K ||= cornersFor(s, ids); },
     move(q, e) { let t = [q[0] - p[0], q[1] - p[1]]; if (!go && Math.hypot(...t) < px(3)) return; if (!go) { go = true; goLive(s); } if (e.shiftKey) t = Math.abs(t[0]) > Math.abs(t[1]) ? [t[0], 0] : [0, t[1]];
       if (ctrl(e)) { // straight or diagonal only, in steps of 10, with a stronger magnet
         const a = Math.abs(step(deg(Math.atan2(t[1], t[0])), 45)), i = a % 180 === 0 ? 0 : a === 90 ? 1 : -1; if (i < 0) { const n = step(Math.max(Math.abs(t[0]), Math.abs(t[1])), TEN); t = [Math.sign(t[0]) * n, Math.sign(t[1]) * n]; guides = []; } else { const l = [0, 0]; l[i] = t[i]; const m = magnet(f, l, 18)[i]; guides = guides.filter(g => g[0][i] === g[1][i]); t = [0, 0]; t[i] = m !== l[i] ? m : step(l[i], TEN); }
-      } else t = magnet(f, t); if (ctrl(e)) this.tip = ''; this.rules = ctrl(e) && (t[0] || t[1]) ? [[f.c, [f.c[0] + t[0], f.c[1] + t[1]]]] : null;
+      } else t = magnet(f, t); if (ctrl(e)) { this.tip = ''; this.pin = null; } this.rules = ctrl(e) && (t[0] || t[1]) ? [[f.c, [f.c[0] + t[0], f.c[1] + t[1]]]] : null;
       M.transform(snap, { t }); dirty = true; emit('num'); },
     up() { if (go) commit(); else if (click && !S.sel.every(i => i === click.id)) M.select([click.id]); else if (inFrame) M.select([]); } };
 }
@@ -246,7 +274,7 @@ function boxDrag(p, e) {
 
 // ---------- shapes & text ----------
 function shapeDown(p) {
-  const d = SHAPES[S.shape], ar = d.ar || 1; let o = null;
+  const d = SHAPES[S.shape], ar = d.ar || 1; let o = null; p = (S.magnet && corner(p)) || p;
   const mk = (x, y, w, h) => { if (!o) { o = M.make(S.shape); M.add([o]); goLive([o]); } Object.assign(o, { x, y, w: Math.max(4, w), h: Math.max(4, h) }); touch(o); dirty = true; };
   return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.altKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space || e.shiftKey) { mk(p[0], p[1], w * 2, h * 2); emit('num'); return; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
     up() { if (!o) { const z = Math.min(S.doc.w, S.doc.h) * .35; mk(p[0], p[1], ar > 1 ? z * Math.min(ar, 1.8) : z * ar, ar > 1 ? z * Math.min(ar, 1.8) / ar : z); } emit('born', [o]); sound('place'); setTool('select'); commit(); } };
@@ -291,7 +319,7 @@ function cutDown(p) {
 const nodeList = o => o.k === 'line' ? o.pts.map((p, i) => ({ ci: 0, i, p })) : geo(o).cs.flatMap((c, ci) => c.n.map((n, i) => ({ ci, i, p: n })));
 function drawNodes(o) {
   trace(o, C.acc, 1.5); const m = mat(o), at = p => scr(ap(m, p)), sel = S.nodeSel; const many = M.nodeCount(o) > 160;
-  if (sel && o.k === 'path') { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [2, 4]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01) { const a = at(n), b = at([n[k], n[k + 1]]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; line([a, b]); ux.stroke(); knobDot(b, 6, C.ink, C.panel); } }
+  if (sel && M.raw(o)) { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [2, 4]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01) { const a = at(n), b = at([n[k], n[k + 1]]); ux.strokeStyle = C.ink; ux.lineWidth = 1.5; line([a, b]); ux.stroke(); knobDot(b, 6, C.ink, C.panel); } }
   for (const n of nodeList(o)) { const on = sel && sel[0] === n.ci && sel[1] === n.i; const q = at(n.p); knobDot(q, on ? 9 : many && !heat(q) ? 3.5 : 6.5, on ? C.acc : C.panel, on ? C.ink : C.acc); }
   if (o.k === 'line' && o.pts.length === 2 && !drag) { const a = at(o.pts[0]), b = at(o.pts[1]), g = ap(m, o.pts[0]), h = ap(m, o.pts[1]); badge([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 34], degText(deg(Math.atan2(g[1] - h[1], h[0] - g[0])))); }
 }
@@ -302,7 +330,7 @@ function pairUp(o, ci, i, list) { // copy one dot, and its handles, to the other
   const m = mat(o), I = inv(m), n = nodeAt(o, ci, i), f = (x, y, b) => ap(I, Mir.flipPt(ap(m, [x, y]), b)); for (const q of list) { if (q.self) continue; const a = f(n[0], n[1], q.b); if (o.k === 'line') { o.pts[q.i] = a; continue; } const u = f(n[2], n[3], q.b), v = f(n[4], n[5], q.b); o.cs[q.ci].n[q.i] = q.b === 3 ? [...a, ...u, ...v] : [...a, ...v, ...u]; }
 }
 function dotAt(o, q) { // the dot or curve handle under the mouse
-  const sel = S.nodeSel; if (sel && o.k === 'path') { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [4, 2]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01 && Math.hypot(n[k] - q[0], n[k + 1] - q[1]) < px(10)) return { h: k, ci: sel[0], i: sel[1], p: [n[k], n[k + 1]] }; }
+  const sel = S.nodeSel; if (sel && M.raw(o)) { const n = o.cs[sel[0]]?.n[sel[1]]; if (n) for (const k of [4, 2]) if (Math.hypot(n[k] - n[0], n[k + 1] - n[1]) > .01 && Math.hypot(n[k] - q[0], n[k + 1] - q[1]) < px(10)) return { h: k, ci: sel[0], i: sel[1], p: [n[k], n[k + 1]] }; }
   let best = null, bd = px(12); for (const n of nodeList(o)) { const d = dist(n.p, q); if (d < bd) { bd = d; best = n; } } return best;
 }
 function nodeDown(p, e, only) {
@@ -310,7 +338,7 @@ function nodeDown(p, e, only) {
   if (o && !o.lock) {
     const q = ap(inv(mat(o)), p), k = dotAt(o, q), cen = Mir.centred(o); if (k?.h) return handleDrag(o, k, cen); if (k) return nodeDrag(o, k.ci, k.i, p, false, cen);
     const n = G.nearest(geo(o).polys, q); if (n.d < px(8)) { // click on the edge itself: new node
-      const { si, t } = n, w = ap(mat(o), [n.x, n.y]); let ci = 0, i = si + 1; if (o.k === 'line') o.pts.splice(i, 0, [n.x, n.y]); else { if (o.k !== 'path' || o.pulls?.length) freeShape(o); ci = n.ci; i = G.splitNode(o.cs[ci], si, t); } touch(o); sound('pick');
+      const { si, t } = n, w = ap(mat(o), [n.x, n.y]); let ci = 0, i = si + 1; if (o.k === 'line') o.pts.splice(i, 0, [n.x, n.y]); else { if (!M.raw(o)) freeShape(o); ci = n.ci; i = G.splitNode(o.cs[ci], si, t); } touch(o); sound('pick');
       if (cen) for (const b of Mir.flips()) { const v = ap(inv(mat(o)), Mir.flipPt(w, b)); if (nodeList(o).some(d => dist(d.p, v) < 1)) continue; const z = G.nearest(geo(o).polys, v); if (z.d > 2) continue; if (o.k === 'line') o.pts.splice(z.si + 1, 0, [z.x, z.y]); else G.splitNode(o.cs[z.ci], z.si, z.t); if (z.ci === ci && z.si + 1 <= i) i++; touch(o); }
       return nodeDrag(o, ci, i, p, true, cen);
     }
@@ -327,8 +355,8 @@ function neatDot(q, nb) { // the closest place where both neighboring lines have
 function nodeDrag(o, ci, i, p, made, cen) {
   S.nodeSel = [ci, i]; emit('ui'); let go = false, list = [];
   return { move(q, e) {
-    if (!go && dist(p, q) < px(3)) return; if (!go) { go = true; if (o.k !== 'line' && (o.k !== 'path' || o.pulls?.length)) freeShape(o); S.nodeSel = [ci, i]; if (cen) list = partners(o, ci, i); goLive([o]); }
-    this.rules = null; if (ctrl(e)) { const nb = beside(o, ci, i); q = neatDot(q, nb); this.rules = nb.map(a => [a, q]); } else if (o.k === 'line' && !o.closed && (i === 0 || i === o.pts.length - 1)) q = stick(q, o.id) || q;
+    if (!go && dist(p, q) < px(3)) return; if (!go) { go = true; if (o.k !== 'line' && !M.raw(o)) freeShape(o); S.nodeSel = [ci, i]; if (cen) list = partners(o, ci, i); goLive([o]); }
+    this.rules = this.pin = null; guides = []; if (ctrl(e)) { const nb = beside(o, ci, i); q = neatDot(q, nb); this.rules = nb.map(a => [a, q]); } else { const end = o.k === 'line' && !o.closed && (i === 0 || i === o.pts.length - 1), c = end ? stick(q, o.id) : S.magnet && corner(q, new Set([o.id])); if (c) q = this.pin = c; else if (S.magnet) { q = [...q]; for (const a of beside(o, ci, i)) for (const k of [0, 1]) if (Math.abs(a[k] - q[k]) < px(5)) { q[k] = a[k]; guides.push([a, q]); } } }
     for (const s of list) if (s.self) { const c = Mir.middle(); q = [s.b & 1 ? c[0] : q[0], s.b & 2 ? c[1] : q[1]]; }
     const l = ap(inv(mat(o)), q); if (o.k === 'line') o.pts[i] = l; else { const n = o.cs[ci].n[i], dx = l[0] - n[0], dy = l[1] - n[1]; for (let k = 0; k < 6; k += 2) { n[k] += dx; n[k + 1] += dy; } } pairUp(o, ci, i, list); touch(o); dirty = true; hot = { p: scr(q), t: 0 }; emit('num');
   }, up() { if (go || made) { M.recentre(o); commit(); emit('ui'); } } };
@@ -402,7 +430,7 @@ function pullDrag(o, i, what, p) {
       if (dist(p, q) < px(6)) return; go = true; if (M.isLine(o)) M.lineToShape(o); let l = ap(inv(mat(o)), p), n = G.nearest(geo(o).polys, l); if (o.pulls?.length && G.nearest(geo(o).basePolys, [n.x, n.y]).d > 1) { M.toPath(o); n = G.nearest(geo(o).polys, ap(inv(mat(o)), p)); }
       const b = ctrl(e) ? neatBase(o, [n.x, n.y]) : [n.x, n.y]; o.pulls = [...(o.pulls || []), { b, t: b, w: ctrl(e) ? Math.max(TEN, step(K.width, TEN)) : K.width, kind: K.kind, n: K.copies, m: cen ? Mir.mode() : K.mirror, ...(cen && o.r ? { mr: o.r } : {}) }]; S.pullSel = i = o.pulls.length - 1; goLive([o]); emit('sel'); S.pullSel = i; emit('ui');
     }
-    const l = ap(inv(mat(o)), q), u = { ...o.pulls[i] };
+    const l0 = !ctrl(e) && what === 't' && S.magnet && cling(q, o.id), l = ap(inv(mat(o)), l0 || q), u = { ...o.pulls[i] }; this.pin = l0 || null;
     if (what === 't') { u.t = l; if (ctrl(e)) { const a0 = away(o, u.b), L = step(dist(u.b, l), TEN), a = rad(a0 + step(deg(Math.atan2(l[1] - u.b[1], l[0] - u.b[0])) - a0, 15)); u.t = [u.b[0] + Math.cos(a) * L, u.b[1] + Math.sin(a) * L]; } } else if (what === 'w') { const L = dist(u.b, u.t) || 1; u.w = K.width = Math.max(ctrl(e) ? TEN : 2, step(2 * Math.abs((l[0] - u.b[0]) * -(u.t[1] - u.b[1]) + (l[1] - u.b[1]) * (u.t[0] - u.b[0])) / L, ctrl(e) ? TEN : 1)); emit('ui'); } else { const n = G.nearest(geo(o).basePolys, l), d = [u.t[0] - u.b[0], u.t[1] - u.b[1]], b = ctrl(e) ? neatBase(o, l) : [n.x, n.y]; u.b = b; u.t = [b[0] + d[0], b[1] + d[1]]; }
     o.pulls = o.pulls.map((v, j) => j === i ? u : v); touch(o); dirty = true; emit('num');
   }, up() { if (!go) return; if (what === 't' && dist(o.pulls[i].b, o.pulls[i].t) < px(5)) { o.pulls = o.pulls.filter((_, j) => j !== i); S.pullSel = -1; touch(o); } commit(); emit('ui'); sound('snap'); } };
@@ -466,6 +494,6 @@ export function initStage() {
   ui.addEventListener('wheel', e => { e.preventDefault(); if (drag && !drag.pan) return; const b = ui.getBoundingClientRect(); zoomBy(Math.pow(1.0016, -e.deltaY), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
   ui.addEventListener('dblclick', e => { if (S.tool !== 'select') return; const o = hit(toWorld(e)); if (!o) return; if (o.g && S.sel.length > 1) { S.sel = [o.id]; emit('sel'); redraw(); } else if (o.k === 'text') emit('editText'); else setTool('nodes'); });
   addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); if (!e.repeat) nudge(e); } }); addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); nudge(e); } }); addEventListener('blur', () => { space = false; });
-  document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase')); on('cut', () => sound('cut'));
+  document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase')); on('cut', () => sound('cut')); on('apart', l => { l.slice(0, 12).forEach(burst); sound('cut'); });
 }
 let needFit = false; export const fitSoon = () => { if (W && ui.parentElement.clientWidth) fitPage(); else needFit = true; };

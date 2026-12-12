@@ -1,6 +1,7 @@
 // The document: objects, selection, undo, and everything that changes a drawing.
 import * as G from './geom.js';
 import { SHAPES, defaults, textShape, loadFont, fontReady } from './shapes.js';
+import { warp, warped } from './warp.js';
 const { rad, deg, ap, inv, mul, trs, xf, scale, dist, clamp, lerp, normDeg } = G;
 
 export const S = {
@@ -56,7 +57,8 @@ export function geo(o) {
     const t = textShape(o.p) || [G.poly([[-50 * (o.p.text || '').length / 2, -35], [50 * (o.p.text || '').length / 2, -35], [50 * (o.p.text || '').length / 2, 35], [-50 * (o.p.text || '').length / 2, 35]])];
     cs = scale(t, o.sx || 1, o.sy || 1);
   } else { try { cs = SHAPES[o.k].f(Math.max(1, o.w), Math.max(1, o.h), o.p); } catch { cs = []; } if (!keep()) cs = [G.poly([[-o.w / 2, -o.h / 2], [o.w / 2, -o.h / 2], [o.w / 2, o.h / 2], [-o.w / 2, o.h / 2]])]; } // a shape that cannot be worked out becomes a plain box, never a crash
-  if (o.k !== 'path' && o.k !== 'line' && (o.mx || o.my)) cs = scale(cs, o.mx ? -1 : 1, o.my ? -1 : 1);
+  if (o.k !== 'line' && warped(o.warp)) { try { const w = warp(cs, o.warp); if (w.length && w.every(c => c.n.every(n => isFinite(n[0] + n[1] + n[2] + n[3] + n[4] + n[5])))) cs = w; } catch (e) { console.error(e); } } // the crazy sliders
+  if (o.k !== 'line' && (o.mx || o.my)) cs = scale(cs, o.mx ? -1 : 1, o.my ? -1 : 1);
   const base = cs; if (o.pulls?.length) cs = applyPulls(cs, o.pulls);
   return setGeo(o, cs, base);
 }
@@ -66,6 +68,7 @@ export function setGeo(o, cs, base = cs) {
   GEO.set(o, g); return g;
 }
 export const share = (q, o) => { GEO.set(q, geo(o)); return q; }; // a restyled copy that reuses the worked-out outline
+export const raw = o => o.k === 'path' && !o.pulls?.length && !warped(o.warp) && !o.mx && !o.my; // its dots are exactly what is drawn, so they can be moved one by one
 export const isLine = o => (o.k === 'line' && !o.closed) || (o.fill.t === 'none' && o.stroke.on) || (o.k === 'path' && !o.cs.some(c => c.c));
 const solidOf = (o, cs) => isLine(o) ? G.outline(cs, Math.max(.5, o.stroke.w), o.stroke.cap === 'flat' ? 'butt' : 'round', 'round') : cs.filter(c => c.c);
 function turned(o, d) { // the box around an object turned by d, remembered until its shape or angle changes
@@ -135,7 +138,7 @@ export function scaleObj(o, sx, sy, styles) {
   else if (o.k === 'text') { o.sx = (o.sx || 1) * sx; o.sy = (o.sy || 1) * sy; }
   else { o.w *= sx; o.h *= sy; }
   if (o.pulls) o.pulls = o.pulls.map(u => ({ ...u, b: [u.b[0] * sx, u.b[1] * sy], t: [u.t[0] * sx, u.t[1] * sy], w: u.w * m }));
-  moveSpawns(o, p => [p[0] * sx, p[1] * sy]);
+  moveSpawns(o, p => [p[0] * sx, p[1] * sy]); tie(o, [sx, 0, 0, sy, 0, 0]);
   if (o.fill.box) o.fill = { ...o.fill, box: [o.fill.box[0] * sx, o.fill.box[1] * sy, o.fill.box[2] * sx, o.fill.box[3] * sy] };
   if (styles) {
     o.stroke = { ...o.stroke, w: o.stroke.w * m }; o.glow = { ...o.glow, size: o.glow.size * m };
@@ -145,6 +148,7 @@ export function scaleObj(o, sx, sy, styles) {
   touch(o);
 }
 const moveSpawns = (o, f) => { if (o.parts.at?.length) o.parts = { ...o.parts, at: o.parts.at.map(f) }; }; // particle spawners stay glued to the shape
+const tie = (o, m) => { if (o.fz) o.fz = { ...o.fz, m: mul(m, o.fz.m) }; }; // a fused shape remembers where its first shapes belong
 export const near90 = d => { const q = ((d % 90) + 90) % 90; return q < .05 || q > 89.95; };
 // Several loose shapes at different angles have no angle of their own, so the angle they were turned to together is remembered here. Undo finds the old one again.
 const TILT = new Map(), tiltKey = objs => objs.map(o => o.id + ':' + Math.round(normDeg(o.r) * 20)).sort().join(), loose = objs => objs.length > 1 && !(objs[0].g && objs.every(o => o.g === objs[0].g)) && objs.some(o => Math.abs(normDeg(o.r) - normDeg(objs[0].r)) >= .05);
@@ -159,7 +163,7 @@ export function frame(objs = selected()) { // the selection box, turned the same
   }
   return { r, w: x1 - x0, h: y1 - y0, c: ap(trs(0, 0, r), [(x0 + x1) / 2, (y0 + y1) / 2]), sides: one || objs.every(o => near90(o.r - r)), one };
 }
-const KEEP = ['x', 'y', 'r', 'gr', 'w', 'h', 'sx', 'sy', 'cs', 'pts', 'pulls', 'fill', 'stroke', 'glow', 'shadow', 'parts'];
+const KEEP = ['x', 'y', 'r', 'gr', 'w', 'h', 'sx', 'sy', 'cs', 'pts', 'pulls', 'fill', 'stroke', 'glow', 'shadow', 'parts', 'fz'];
 export const snapshot = objs => { const l = objs.map(o => { const s = { o }; for (const k of KEEP) s[k] = o[k]; return s; }); if (loose(objs)) l.tilt = TILT.get(tiltKey(objs)) || 0; return l; };
 const restore = s => { for (const k of KEEP) if (s[k] === undefined) delete s.o[k]; else s.o[k] = s[k]; };
 // Move / turn / scale a snapshot around a point.
@@ -192,14 +196,14 @@ export function recentre(o) {
   const w = ap(mat(o), [cx, cy]);
   if (o.k === 'path') o.cs = G.move(o.cs, -cx, -cy); else if (o.k === 'line') o.pts = o.pts.map(p => [p[0] - cx, p[1] - cy]); else return;
   if (o.pulls) o.pulls = o.pulls.map(u => ({ ...u, b: [u.b[0] - cx, u.b[1] - cy], t: [u.t[0] - cx, u.t[1] - cy] }));
-  moveSpawns(o, p => [p[0] - cx, p[1] - cy]);
+  moveSpawns(o, p => [p[0] - cx, p[1] - cy]); tie(o, [1, 0, 0, 1, -cx, -cy]);
   if (o.fill.box) o.fill = { ...o.fill, box: [o.fill.box[0] - cx, o.fill.box[1] - cy, o.fill.box[2] - cx, o.fill.box[3] - cy] };
   o.x = w[0]; o.y = w[1]; touch(o);
 }
 export function toPath(o, cs = geo(o).cs) { // becomes a free shape
   if (o.fill.t === 'img' && !o.fill.box) o.fill = { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] };
   if (!o.name && o.k !== 'path') o.name = nameOf(o); if (o.k !== 'path') o.was = kindOf(o);
-  o.cs = clone(cs); o.k = 'path'; for (const k of ['pts', 'pulls', 'mx', 'my', 'sx', 'sy', 'closed', 'curvy']) delete o[k]; o.p = {}; recentre(o); return o;
+  o.cs = clone(cs); o.k = 'path'; for (const k of ['pts', 'pulls', 'warp', 'mx', 'my', 'sx', 'sy', 'closed', 'curvy']) delete o[k]; o.p = {}; recentre(o); return o;
 }
 export function lineToShape(o) { // a stroke becomes a solid, painted in the line's color
   if (!isLine(o)) return o;
@@ -214,7 +218,10 @@ export function select(ids, add) {
 }
 // Undo steps share the text of every object that did not change, so they stay small and quick.
 let hist = [], pos = -1;
-export const packObj = o => { if (o.k !== 'path') return JSON.stringify(o); const g = geo(o); g.js ||= JSON.stringify(o.cs); const { cs, ...r } = o; return `{"cs":${g.js},${JSON.stringify(r).slice(1)}`; };
+const OLD = new WeakMap(), oldText = l => { let t = OLD.get(l); if (!t) OLD.set(l, t = JSON.stringify(l)); return t; }; // the first shapes of a fused one never change, so their text is made only once
+export const packObj = o => { if (o.fz) { const { fz, ...q } = o; return `${text(q, o).slice(0, -1)},"fz":{"m":${JSON.stringify(fz.m)},"o":${oldText(fz.o)}}}`; } return text(o, o); };
+const text = (q, o) => { if (o.k !== 'path') return JSON.stringify(q); const g = geo(o); g.js ||= JSON.stringify(o.cs); const { cs, ...r } = q; return `{"cs":${g.js},${JSON.stringify(r).slice(1)}`; };
+export const imgsIn = objs => { const s = new Set(); const go = l => l.forEach(o => { if (o.fill?.img) s.add(o.fill.img); if (o.fz) go(o.fz.o); }); go(objs); return s; }; // every picture these shapes need
 const pack = old => { const was = new Set(old?.o); let size = 0; const o = S.doc.objs.map(q => { const t = packObj(q); if (!was.has(t)) size += t.length; return t; }); return { o, w: S.doc.w, h: S.doc.h, bg: S.doc.bg, sym: S.doc.sym || 0, size }; };
 const same = (a, b) => a.w === b.w && a.h === b.h && a.bg === b.bg && a.sym === b.sym && a.o.length === b.o.length && a.o.every((t, i) => t === b.o[i]);
 export const packed = () => `[${S.doc.objs.map(packObj).join(',')}]`;
@@ -259,7 +266,7 @@ export function order(how) {
 }
 export function flipObj(o, c, ver) { // mirror across a line through c
   const f = ver ? [1, -1] : [-1, 1];
-  if (o.k === 'path') o.cs = scale(o.cs, ...f); else if (o.k === 'line') o.pts = o.pts.map(p => [p[0] * f[0], p[1] * f[1]]); else if (ver) o.my = !o.my; else o.mx = !o.mx;
+  tie(o, [f[0], 0, 0, f[1], 0, 0]); if (o.k === 'path' && !warped(o.warp) && !o.mx && !o.my) o.cs = scale(o.cs, ...f); else if (o.k === 'line') o.pts = o.pts.map(p => [p[0] * f[0], p[1] * f[1]]); else if (ver) o.my = !o.my; else o.mx = !o.mx;
   if (o.pulls) o.pulls = o.pulls.map(u => ({ ...u, b: [u.b[0] * f[0], u.b[1] * f[1]], t: [u.t[0] * f[0], u.t[1] * f[1]] }));
   moveSpawns(o, p => [p[0] * f[0], p[1] * f[1]]); if (o.k !== 'path' && o.k !== 'line' && o.pulls) o.pulls = o.pulls.map(u => u.mr ? { ...u, mr: -u.mr } : u);
   if (o.fill.t === 'img') { const k = ver ? 'fy' : 'fx', b = o.fill.box; o.fill = { ...o.fill, [k]: !o.fill[k], ...(b ? { box: ver ? [b[0], -b[3], b[2], -b[1]] : [-b[2], b[1], -b[0], b[3]] } : {}) }; }
@@ -283,8 +290,9 @@ export function fuse(op, objs = sorted()) {
   if (objs.length < 2) return; const sets = hook.clusters?.(objs) || objs.map(o => [o]), base = sets[0][0], I = inv(mat(base)), one = c => c.map(o => xf(geo(o).solid, mul(I, mat(o)))).reduce((a, b) => G.union(a, b)); let cs = one(sets[0]);
   for (const c of sets.length > 1 ? sets.slice(1) : []) { const q = G.bool(cs, one(c), op); if (!q) return toast('Those two shapes could not be joined. Try moving one a tiny bit.'); cs = q; }
   if (!cs.length) return toast(op === 'overlap' ? 'These shapes do not overlap, so nothing would be left.' : 'Nothing would be left, so nothing was changed.');
+  const olds = S.doc.objs.filter(o => sets.flat().includes(o)).map(o => noTwin(clone(o))); // kept, so a fuse can be undone even days later
   if (isLine(base)) lineToShape(base); else toPath(base);
-  const back = mul(inv(mat(base)), inv(I)); base.cs = xf(cs, back); base.name = op === 'union' ? 'Fused shape' : base.name; delete base.g; delete base.gr; recentre(base);
+  const back = mul(inv(mat(base)), inv(I)); base.cs = xf(cs, back); if (JSON.stringify(olds).length < 3e6) base.fz = { m: inv(mat(base)), o: olds }; else delete base.fz; base.name = op === 'union' ? 'Fused shape' : base.name; delete base.g; delete base.gr; recentre(base);
   const gone = sets.flat().slice(1).map(o => o.id); if (base.tw && sets.flat().slice(1).some(o => o.tw === base.tw)) noTwin(base); S.doc.objs = S.doc.objs.filter(o => !gone.includes(o.id)); S.sel = [base.id]; emit('sel'); commit(); emit('fused', base); return base;
 }
 const reshape = (o, cs) => { const m = inv(mat(o)); if (isLine(o)) lineToShape(o); else toPath(o); o.cs = xf(cs, mul(inv(mat(o)), inv(m))); recentre(o); return o; };
@@ -293,7 +301,7 @@ export function erase(cutWorld, targets, pieces) { // cut a world-space shape ou
   for (const o of targets) {
     const b = worldBox(o), pad = isLine(o) ? o.stroke.w : 0; if (b.x1 + pad < cb.x0 || b.x0 - pad > cb.x1 || b.y1 + pad < cb.y0 || b.y0 - pad > cb.y1) continue;
     const k = xf(cutWorld, inv(mat(o))), sol = geo(o).solid, hit = G.bool(sol, k, 'overlap'); if (!hit || !hit.length) continue;
-    const left = G.bool(sol, k, 'cut'); if (!left) continue; n++; if (pieces) { const c = noTwin(clone(o)); c.id = newId(); delete c.g; delete c.gr; pieces.push([reshape(c, hit), o]); c.name = nameOf(o) + ' piece'; }
+    const left = G.bool(sol, k, 'cut'); if (!left) continue; n++; if (pieces) { const c = noTwin(clone(o)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; pieces.push([reshape(c, hit), o]); c.name = nameOf(o) + ' piece'; }
     if (!left.length) { dead.push(o.id); continue; }
     reshape(o, left);
   }
@@ -313,11 +321,39 @@ export function eraseWithLine(o) {
 export function breakApart() {
   const out = [], from = hook.all(sorted()); for (const o of from) {
     const parts = G.islands(geo(o).solid); if (parts.length < 2) { out.push(o); continue; }
-    const line = isLine(o), src = clone(o), made = parts.map((cs, i) => { const c = noTwin(clone(src)); c.id = newId(); delete c.g; delete c.gr; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(src)} ${i + 1}`; toPath(c, cs); return c; });
+    const line = isLine(o), src = clone(o), made = parts.map((cs, i) => { const c = noTwin(clone(src)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(src)} ${i + 1}`; toPath(c, cs); return c; });
     S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made);
   }
   if (out.length === from.length) return toast('This shape is already one piece.');
   S.sel = out.map(o => o.id); emit('linked'); emit('sel'); commit(); toast(`Now ${out.length} separate pieces`);
+}
+
+// ---------- separate: the opposite of fuse ----------
+function place(o, T) { // put an object through any move, turn, flip or stretch, and keep it what it is whenever that is possible
+  const at = ap(T, [o.x, o.y]), q = trs(0, 0, o.r), L = [T[0], T[1], T[2], T[3], 0, 0]; let A = mul(L, q), u = Math.hypot(A[0], A[1]), v = Math.hypot(A[2], A[3]);
+  if (Math.abs(A[0] * A[2] + A[1] * A[3]) > u * v * .002) { // slanted: only its outline can follow
+    if (o.k === 'line') o.pts = o.pts.map(p => ap(A, p)); else { toPath(o); at.splice(0, 2, ...ap(T, [o.x, o.y])); o.cs = xf(o.cs, A); } tie(o, A); o.stroke = { ...o.stroke, w: o.stroke.w * Math.sqrt(u * v) }; o.r = 0; o.x = at[0]; o.y = at[1]; touch(o); return o;
+  }
+  o.x = o.y = o.r = 0; if (A[0] * A[3] - A[1] * A[2] < 0) flipObj(o, [0, 0], true); if (Math.abs(u - 1) + Math.abs(v - 1) > 1e-6) scaleObj(o, u, v, true); o.r = normDeg(deg(Math.atan2(A[1], A[0]))); o.x = at[0]; o.y = at[1]; touch(o); return o;
+}
+export function unfuse(objs = sorted()) { // a fused shape becomes the shapes it was made from
+  const l = hook.all(objs).filter(o => o.fz), out = [], keep = objs.filter(o => !l.includes(o)); if (!l.length) return toast(objs.some(o => /^Fused/.test(o.name || '')) ? 'This one was fused in an older version, so it does not know its first shapes. Cut apart still works.' : 'None of these shapes was fused.');
+  for (const o of l) { const T = mul(mat(o), o.fz.m), made = copies(o.fz.o).map(q => place(q, T)); S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made); }
+  S.sel = [...keep, ...out].map(o => o.id); emit('linked'); emit('sel'); commit(); emit('apart', out); toast(`Back to ${out.length} shapes`); return out;
+}
+export function cutApart(objs = sorted()) { // cut shapes wherever they overlap, so every part can be moved on its own
+  const from = S.doc.objs.filter(o => hook.all(objs).includes(o) && !o.lock); if (from.length < 2) return toast('Select two or more shapes that overlap first.'); let all = [];
+  for (const o of from) {
+    let X = xf(geo(o).solid, mat(o)), hit = false; const next = [];
+    for (const p of all) { const I = X.length ? G.bool(p.cs, X, 'overlap') : [], L = I?.length && G.bool(p.cs, X, 'cut'), N = L && G.bool(X, p.cs, 'cut'); if (!N) { next.push(p); continue; } hit = true; if (L.length) next.push({ o: p.o, cs: L, hit }); next.push({ o, cs: I, hit }); X = N; }
+    if (X.length) next.push({ o, cs: X, hit }); all = next; if (all.length > 300) return toast('That would make more than 300 pieces. Try fewer shapes at once.');
+  }
+  if (!all.some(p => p.hit)) return toast('These shapes do not overlap. Put one on top of another first.'); const out = [];
+  for (const o of from) {
+    const mine = all.filter(p => p.o === o); if (mine.length === 1 && !mine[0].hit) { out.push(o); continue; } const I = inv(mat(o)), line = isLine(o), parts = mine.flatMap(p => G.islands(p.cs)), big = Math.max(...parts.map(p => Math.abs(G.area(p[0]))));
+    const made = parts.filter(p => Math.abs(G.area(p[0])) > Math.max(.5, big * 2e-5)).map((cs, i) => { const c = noTwin(clone(o)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(o)} ${i + 1}`; return toPath(c, xf(cs, I)); }); S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made);
+  }
+  S.sel = out.map(o => o.id); emit('linked'); emit('sel'); commit(); emit('cut'); toast(`Now ${out.length} separate pieces. Click one and drag it away.`); return out;
 }
 
 // ---------- node counter (used by lines and free shapes) ----------
@@ -327,13 +363,13 @@ export function addNode(o) { // splits the longest part, so the drawing does not
     let bi = 0, bl = -1; const P = o.pts, N = P.length; for (let i = 0; i < (o.closed ? N : N - 1); i++) { const l = dist(P[i], P[(i + 1) % N]); if (l > bl + 1e-6) { bl = l; bi = i; } }
     const c = geo(o).cs[0]; P.splice(bi + 1, 0, G.at(G.seg(c, bi), .5)); touch(o); return;
   }
-  if (o.k !== 'path' || o.pulls?.length) toPath(o); let b = null, bl = -1;
+  if (!raw(o)) toPath(o); let b = null, bl = -1;
   for (const c of o.cs) for (let i = 0; i < G.segCount(c); i++) { const s = G.seg(c, i), m = G.at(s, .5), l = dist(s, m) + dist(m, [s[6], s[7]]); if (l > bl) { bl = l; b = [c, i]; } }
   if (b) G.splitNode(b[0], b[1], .5); touch(o);
 }
 export function dropNode(o) { // removes the node that matters least
   const off = (a, m, b) => { const L = dist(a, b); return L < 1e-6 ? dist(a, m) : Math.abs((m[0] - a[0]) * (b[1] - a[1]) - (m[1] - a[1]) * (b[0] - a[0])) / L + L * 1e-5; };
-  if (o.k !== 'line' && (o.k !== 'path' || o.pulls?.length)) toPath(o);
+  if (o.k !== 'line' && !raw(o)) toPath(o);
   const lists = o.k === 'line' ? [{ c: o.closed, n: o.pts }] : o.cs; let best = null, bd = Infinity;
   for (const c of lists) { const N = c.n.length; if (N <= (c.c ? 3 : 2)) continue; for (let i = c.c ? 0 : 1; i < (c.c ? N : N - 1); i++) { const d = off(c.n[(i + N - 1) % N], c.n[i], c.n[(i + 1) % N]); if (d < bd) { bd = d; best = [c, i]; } } }
   if (!best) return false; best[0].n.splice(best[1], 1); recentre(o); return true;

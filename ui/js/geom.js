@@ -160,9 +160,14 @@ export const poly = (pts, c = true) => ({ c, n: pts.map(p => node(p[0], p[1])) }
 export function roundPoly(pts, r, c = true) { // r: one radius, or one per corner
   const R = i => Array.isArray(r) ? r[i] : r, n = [], N = pts.length;
   pts.forEach((p, i) => {
-    if (!(R(i) > 1e-6) || (!c && (i === 0 || i === N - 1))) return n.push(node(p[0], p[1]));
+    if (!(Math.abs(R(i)) > 1e-6) || (!c && (i === 0 || i === N - 1))) return n.push(node(p[0], p[1]));
     const a = pts[(i + N - 1) % N], b = pts[(i + 1) % N], la = dist(a, p) || 1e-9, lb = dist(b, p) || 1e-9;
     const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+    if (R(i) < 0) { // below zero: a bite out of the corner
+      const k = ua[0] * ub[0] + ua[1] * ub[1], th = Math.acos(clamp(k, -1, 1)), sn = Math.sin(th); if (th > 3.1 || sn < .02) return n.push(node(p[0], p[1]));
+      const d = Math.min(-R(i), la / 2, lb / 2), h = 4 / 3 * Math.tan(th / 4) * d, ta = [(ub[0] - ua[0] * k) / sn, (ub[1] - ua[1] * k) / sn], tb = [(ua[0] - ub[0] * k) / sn, (ua[1] - ub[1] * k) / sn], A = [p[0] + ua[0] * d, p[1] + ua[1] * d], B = [p[0] + ub[0] * d, p[1] + ub[1] * d];
+      return n.push([A[0], A[1], A[0], A[1], A[0] + ta[0] * h, A[1] + ta[1] * h], [B[0], B[1], B[0] + tb[0] * h, B[1] + tb[1] * h, B[0], B[1]]);
+    }
     const half = Math.acos(clamp(ua[0] * ub[0] + ua[1] * ub[1], -1, 1)) / 2;
     if (half > 1.56) return n.push(node(p[0], p[1]));
     const d = Math.min(R(i) / Math.tan(half), la / 2, lb / 2), rr = d * Math.tan(half), h = 4 / 3 * Math.tan((Math.PI - 2 * half) / 4) * rr;
@@ -260,7 +265,7 @@ export function tidy(cs, winding = true) {
   const out = r ? fromPK(p) : null; p.delete();
   return out ? (s === 1 ? out : scale(out, 1 / s)) : cs;
 }
-const area = c => { let s = 0; for (let i = 0, n = c.n.length; i < n; i++) { const q = seg(c, i), m = at(q, .5); s += q[0] * m[1] - m[0] * q[1] + m[0] * q[7] - q[6] * m[1]; } return s; };
+export const area = c => { let s = 0; for (let i = 0, n = c.n.length; i < n; i++) { const q = seg(c, i), m = at(q, .5); s += q[0] * m[1] - m[0] * q[1] + m[0] * q[7] - q[6] * m[1]; } return s; };
 // Many overlapping pieces, all turned the same way round, count as one solid. The solver then needs one step, not one per piece.
 export const heap = list => list.map(c => area(c) < 0 ? { c: true, n: c.n.map(n => [n[0], n[1], n[4], n[5], n[2], n[3]]).reverse() } : c);
 export function bool(a, b, op, piled) { // piled: b came from heap(). op: union | cut | overlap | punch. Returns null only if the solver gives up.
