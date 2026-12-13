@@ -43,7 +43,7 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 Slow PC? Turn on **Fast mode** in Settings.
 
-Everything saves by itself in `Documents\Emblemancer`. Exported pictures go to `Pictures\Emblemancer`.
+Everything saves by itself in `Documents\Emblemancer`. Exported pictures go to `Pictures\Emblemancer`. If something goes wrong, Settings has a **Copy the log** button: a small diary in `log.txt`, without any art or names. It never leaves your PC by itself.
 
 ## Ideas and problems
 

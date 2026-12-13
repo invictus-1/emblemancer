@@ -4,6 +4,7 @@ import { S, on, emit, toast, commit } from './model.js';
 import * as G from './geom.js';
 import { loadFont, FONTS } from './shapes.js';
 import { drawPage, toSVG, inkBox, STILL, pictureLoaded, bake } from './render.js';
+import { log, logStart, flushLog, tellDoing } from './log.js';
 import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings } from './settings.js';
 import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw, calm } from './stage.js';
 import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror, warmTiles } from './panels.js';
@@ -23,7 +24,7 @@ function picture(b, size, { type, quality, back, max }) { // b: the part of the 
   const k = size / Math.max(b.w, b.h), q = { id: ++jobId, x: b.x, y: b.y, k, w: Math.max(1, Math.round(b.w * k)), h: Math.max(1, Math.round(b.h * k)), t: STILL, type, quality, back, max, doc: { w: S.doc.w, h: S.doc.h, bg: S.doc.bg, objs: S.doc.objs.filter(o => !o.hide && !o.ref).map(bake), imgs: S.doc.imgs } };
   const here = async () => { await Promise.all(q.doc.objs.map(o => o.fill.img && pictureLoaded(o.fill.img))); const c = new OffscreenCanvas(q.w, q.h), g = c.getContext('2d'); if (back) { g.fillStyle = back; g.fillRect(0, 0, q.w, q.h); } g.scale(k, k); g.translate(-b.x, -b.y); drawPage(g, k, STILL, { bg: false, objs: q.doc.objs, max }); return c.convertToBlob({ type, quality }); };
   if (studio === false) return here();
-  if (!studio) { const w = studio = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), fail = () => { studio = false; const l = [...jobs.values()]; jobs.clear(); l.forEach(j => j.here().then(j.ok, j.no)); }; w.onerror = fail; w.onmessage = ({ data: m }) => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); if (m.blob) j.ok(m.blob); else j.no(new Error(m.err)); }; }
+  if (!studio) { const w = studio = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), fail = e => { log('ERROR picture helper stopped:', e?.message || 'could not start'); studio = false; const l = [...jobs.values()]; jobs.clear(); l.forEach(j => j.here().then(j.ok, j.no)); }; w.onerror = fail; w.onmessage = ({ data: m }) => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); if (m.blob) j.ok(m.blob); else j.no(new Error(m.err)); }; }
   return new Promise((ok, no) => { jobs.set(q.id, { ok, no, here }); studio.postMessage({ draw: q }); });
 }
 const pageBox = () => ({ x: 0, y: 0, w: S.doc.w, h: S.doc.h }), asURL = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
@@ -47,7 +48,7 @@ function extra() {
 const pause = ms => new Promise(r => setTimeout(r, ms)), settled = ms => Promise.race([extras, pause(ms)]);
 async function saveAll() { document.activeElement?.blur?.(); for (let i = 0; i < 4 && (unsaved || !i); i++) { if (i) await pause(250); await save(); } return !unsaved; } // also keeps words that are still being typed
 window.saveNow = async () => { if (!await saveAll()) throw new Error('Your art could not be saved yet, so the app did not restart.'); await settled(2000); };
-window.flushAndQuit = async () => { try { await saveAll(); await settled(1500); } finally { fetch('/api/quit', { method: 'POST' }); } };
+window.flushAndQuit = async () => { try { await saveAll(); await settled(1500); log('closed'); await flushLog(); } finally { fetch('/api/quit', { method: 'POST' }); } };
 addEventListener('pagehide', () => save()); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 // ---------- documents ----------
@@ -67,7 +68,7 @@ async function gallery() {
     ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { delete cards[m.id]; kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
     : [btn('Export', null, async () => { await open(m.id); exportPop(); }), btn('Copy', null, async () => { const d = JSON.parse(await kv.get('doc/' + m.id)); d.id = fresh(1, 1, '').id; d.name = m.name + ' copy'; d.t = Date.now(); delete d.live; await kv.put('doc/' + d.id, JSON.stringify(d)); put({ ...m, id: d.id, name: d.name, t: d.t }); }), btn('Delete', null, () => { m.gone = Date.now(); put(m); toast('Moved to Deleted art. You can put it back.'); }, 'bad')]));
   const nb = (n, w, t, cls) => h('button', { class: cls || '', onclick: () => create(w, t, 'New ' + n.toLowerCase()) }, n, h('small', 0, `${w} × ${t}`));
-  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), btn('Settings and themes', 'gear', settingsPop)),
+  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Settings and themes', 'gear', settingsPop)),
     ...(bin ? [] : [h('h2', { style: 'margin-top:0' }, 'Make something new'), h('div', { class: 'new' }, nb('Logo', 1000, 1000, 'main'), nb('Icon', 512, 512), nb('Wallpaper', 1920, 1080), nb('Thumbnail', 1280, 720), h('button', { onclick: pickFile }, 'Open a file', h('small', 0, 'SVG, PNG or JPG')))]),
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
@@ -151,8 +152,8 @@ addEventListener('keydown', e => {
 
 // ---------- go ----------
 (async () => {
-  await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); initWorld(); await gallery(); world(); document.body.dataset.ready = '1'; setTimeout(warmTiles, 900);
-  const last = sessionStorage.getItem('open'), n = +sessionStorage.getItem('back') || 0; if (last && n < 3) { sessionStorage.setItem('back', n + 1); await open(last); toast('Something went wrong, so the app started itself again. Your art is safe.'); setTimeout(() => sessionStorage.removeItem('back'), 20000); } // only after a crash
+  await Promise.all([loadSettings(), G.initGeom(), loadFont('cinzel')]); applyTheme(); initPanels(); initStage(); readTheme(); initWorld(); await gallery(); world(); document.body.dataset.ready = '1'; setTimeout(warmTiles, 900); log(`ready after ${Math.round(performance.now())} ms`); logStart(set); tellDoing(() => document.body.classList.contains('home') ? 'in the Gallery' : `tool ${S.tool}, ${S.doc?.objs.length} shapes, ${S.sel.length} selected (${[...new Set(M.selected().map(o => o.k))].slice(0, 4).join(' ')})`);
+  const last = sessionStorage.getItem('open'), n = +sessionStorage.getItem('back') || 0; if (last && n < 3) { log('the page had stopped and was loaded again'); sessionStorage.setItem('back', n + 1); await open(last); toast('Something went wrong, so the app started itself again. Your art is safe.'); setTimeout(() => sessionStorage.removeItem('back'), 20000); } // only after a crash
   let fonts = false; const getFonts = () => { if (fonts || !(S.tool === 'text' || M.selected().some(o => o.k === 'text'))) return; fonts = true; const l = Object.keys(FONTS), next = () => { const k = l.shift(); if (k) loadFont(k).finally(() => requestIdleCallback(next, { timeout: 400 })); }; next(); }; on('tool', getFonts); on('sel', getFonts); // one by one, and only when he uses text
   window.__t = { S, M, G }; // for dev/test.js
 })();

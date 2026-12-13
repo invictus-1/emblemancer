@@ -206,7 +206,7 @@ export const SHAPES = {
   snow: { name: 'Snowflake', cat: 'Emblem shapes', p: { arms: s('Arms', 3, 12, 6), thick: pct('Thickness', 8, 2, 20), twigs: s('Twigs', 0, 5, 2), len: pct('Twig length', 55, 10) },
     f(w, h, p) {
       const t = p.thick / 100; let a = [poly([[-t / 2, 0], [-t / 2, -1 + t / 2], [0, -1], [t / 2, -1 + t / 2], [t / 2, 0]])];
-      for (let i = 0; i < p.twigs; i++) { const y = -lerp(.35, .82, p.twigs > 1 ? i / (p.twigs - 1) : .5), l = p.len / 100 * .42 * (1 - i / p.twigs * .45); a = union(a, [bar([0, y], [l * .8, y - l * .6], t)], [bar([0, y], [-l * .8, y - l * .6], t)]); }
+      for (let i = 0; i < p.twigs; i++) { const y = -lerp(.35, .82, p.twigs > 1 ? i / (p.twigs - 1) : .5), l = p.len / 100 * .42 * (1 - i / p.twigs * .45); if (Math.abs(l) > 1e-4) a = union(a, [bar([0, y], [l * .8, y - l * .6], t)], [bar([0, y], [-l * .8, y - l * .6], t)]); }
       let r = a; r = joinAll(r, range(p.arms - 1, i => spin(a, 360 * (i + 1) / p.arms)), 12);
       return scale(r, w / 2, h / 2);
     } },

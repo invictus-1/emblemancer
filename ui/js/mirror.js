@@ -12,11 +12,12 @@ export const flipPt = (p, b, c = middle()) => [b & 1 ? 2 * c[0] - p[0] : p[0], b
 export const flipCs = (cs, b, c = middle()) => G.xf(cs, [b & 1 ? -1 : 1, 0, 0, b & 2 ? -1 : 1, b & 1 ? 2 * c[0] : 0, b & 2 ? 2 * c[1] : 0]);
 export const withFlips = cs => flips().reduce((all, b) => G.union(all, flipCs(cs, b)), cs);
 export const twins = o => o.tw ? S.doc.objs.filter(q => q.tw === o.tw && q !== o) : [];
+const spot = o => o.k === 'text' ? [o.x, o.y] : mid(o); // the box around tilted words is not the same on both sides, their own middle is
 const mid = o => { const b = worldBox(o); return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; };
 
 // Is a, flipped by b around c, the same as q?
 function matches(a, q, b, c, loose = .75) {
-  if (a.k !== q.k || a.lock !== q.lock) return false; const A = worldBox(a), B = worldBox(q), m = flipPt(mid(a), b, c); if (dist(m, mid(q)) > loose) return false;
+  if (a.k !== q.k || a.lock !== q.lock) return false; if (a.k === 'text' && a !== q) return a.p.text === q.p.text && a.p.font === q.p.font && dist(flipPt([a.x, a.y], b, c), [q.x, q.y]) <= loose && Math.abs((a.sx || 1) / (q.sx || 1) - 1) < .01 && Math.abs((a.sy || 1) / (q.sy || 1) - 1) < .01 && Math.abs(((b === 3 ? a.r : -a.r) - q.r) % 360) < .2; const A = worldBox(a), B = worldBox(q), m = flipPt(mid(a), b, c); if (dist(m, mid(q)) > loose) return false;
   const big = Math.max(A.x1 - A.x0, A.y1 - A.y0, 1), e = Math.max(.6, big * .004); if (Math.abs(A.x1 - A.x0 - B.x1 + B.x0) > e * 2 || Math.abs(A.y1 - A.y0 - B.y1 + B.y0) > e * 2) return false;
   if (a.k === 'text') return a.p.text === q.p.text && Math.abs(((b === 3 ? a.r : -a.r) - q.r) % 360) < .2;
   const polys = geo(a).polys, pts = polys.flatMap(P => P.pts), M = mat(a), I = inv(mat(q)), to = geo(q).polys, step = Math.max(1, pts.length / 48), off = mid(q);
@@ -68,7 +69,7 @@ hook.before = was => {
     if (gone[k]) { S.doc.objs = S.doc.objs.filter(o => o.tw !== k); S.sel = S.sel.filter(byId); continue; } // one half deleted: the other goes too
     if (l.length < 2) { l.forEach(noTwin); continue; } const ch = l.filter(o => !old.has(packObj(o))); if (!ch.length) continue;
     const pick = ch.filter(o => S.sel.includes(o.id)); if (pick.length === 1 || ch.length === 1) { const a = pick[0] || ch[0]; l.forEach(t => { if (t !== a) copyTo(a, t, true); }); continue; }
-    const a = l[0], c = [...a.tc]; for (const t of l) { const b = a.tf ^ t.tf, p = mid(a), q = mid(t); if (b & 1) c[0] = (p[0] + q[0]) / 2; if (b & 2) c[1] = (p[1] + q[1]) / 2; } // both halves changed together: move their mirror line along
+    const a = l[0], c = [...a.tc]; for (const t of l) { const b = a.tf ^ t.tf, p = spot(a), q = spot(t); if (b & 1) c[0] = (p[0] + q[0]) / 2; if (b & 2) c[1] = (p[1] + q[1]) / 2; } // both halves changed together: move their mirror line along
     if (l.every(t => t === a || matches(a, t, a.tf ^ t.tf, c))) l.forEach(t => { t.tc = [...c]; }); else l.forEach(noTwin);
   }
 };

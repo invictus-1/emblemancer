@@ -58,7 +58,7 @@ export function geo(o) {
     cs = scale(t, o.sx || 1, o.sy || 1);
   } else { try { cs = SHAPES[o.k].f(Math.max(1, o.w), Math.max(1, o.h), o.p); } catch { cs = []; } if (!keep()) cs = [G.poly([[-o.w / 2, -o.h / 2], [o.w / 2, -o.h / 2], [o.w / 2, o.h / 2], [-o.w / 2, o.h / 2]])]; } // a shape that cannot be worked out becomes a plain box, never a crash
   if (o.k !== 'line' && warped(o.warp)) { try { const w = warp(cs, o.warp); if (w.length && w.every(c => c.n.every(n => isFinite(n[0] + n[1] + n[2] + n[3] + n[4] + n[5])))) cs = w; } catch (e) { console.error(e); } } // the crazy sliders
-  if (o.k !== 'line' && (o.mx || o.my)) cs = scale(cs, o.mx ? -1 : 1, o.my ? -1 : 1);
+  if (o.k !== 'line' && (o.mx || o.my || o.vx)) cs = scale(cs, (o.mx ? -1 : 1) * (o.vx || 1), (o.my ? -1 : 1) * (o.vy || 1)); // vx, vy: stretched after the crazy sliders, or a twisted shape would grow in the wrong direction
   const base = cs; if (o.pulls?.length) cs = applyPulls(cs, o.pulls);
   return setGeo(o, cs, base);
 }
@@ -68,7 +68,7 @@ export function setGeo(o, cs, base = cs) {
   GEO.set(o, g); return g;
 }
 export const share = (q, o) => { GEO.set(q, geo(o)); return q; }; // a restyled copy that reuses the worked-out outline
-export const raw = o => o.k === 'path' && !o.pulls?.length && !warped(o.warp) && !o.mx && !o.my; // its dots are exactly what is drawn, so they can be moved one by one
+export const raw = o => o.k === 'path' && !o.pulls?.length && !warped(o.warp) && !o.mx && !o.my && !o.vx; // its dots are exactly what is drawn, so they can be moved one by one
 export const isLine = o => (o.k === 'line' && !o.closed) || (o.fill.t === 'none' && o.stroke.on) || (o.k === 'path' && !o.cs.some(c => c.c));
 const solidOf = (o, cs) => isLine(o) ? G.outline(cs, Math.max(.5, o.stroke.w), o.stroke.cap === 'flat' ? 'butt' : 'round', 'round') : cs.filter(c => c.c);
 function turned(o, d) { // the box around an object turned by d, remembered until its shape or angle changes
@@ -133,7 +133,8 @@ function applyPulls(cs, pulls) {
 // ---------- transforms. Size always changes along the object's OWN sides, so nothing ever skews ----------
 export function scaleObj(o, sx, sy, styles) {
   const m = Math.sqrt(sx * sy);
-  if (o.k === 'path') o.cs = scale(o.cs, sx, sy);
+  if (o.k !== 'line' && warped(o.warp) && Math.abs(sx - sy) > 1e-9 * m) { if (o.fill.t === 'img' && !o.fill.box) o.fill = { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] }; o.vx = (o.vx || 1) * sx; o.vy = (o.vy || 1) * sy; }
+  else if (o.k === 'path') o.cs = scale(o.cs, sx, sy);
   else if (o.k === 'line') o.pts = o.pts.map(p => [p[0] * sx, p[1] * sy]);
   else if (o.k === 'text') { o.sx = (o.sx || 1) * sx; o.sy = (o.sy || 1) * sy; }
   else { o.w *= sx; o.h *= sy; }
@@ -163,14 +164,14 @@ export function frame(objs = selected()) { // the selection box, turned the same
   }
   return { r, w: x1 - x0, h: y1 - y0, c: ap(trs(0, 0, r), [(x0 + x1) / 2, (y0 + y1) / 2]), sides: one || objs.every(o => near90(o.r - r)), one };
 }
-const KEEP = ['x', 'y', 'r', 'gr', 'w', 'h', 'sx', 'sy', 'cs', 'pts', 'pulls', 'fill', 'stroke', 'glow', 'shadow', 'parts', 'fz'];
+const KEEP = ['x', 'y', 'r', 'gr', 'w', 'h', 'sx', 'sy', 'vx', 'vy', 'cs', 'pts', 'pulls', 'fill', 'stroke', 'glow', 'shadow', 'parts', 'fz'];
 export const snapshot = objs => { const l = objs.map(o => { const s = { o }; for (const k of KEEP) s[k] = o[k]; return s; }); if (loose(objs)) l.tilt = TILT.get(tiltKey(objs)) || 0; return l; };
 const restore = s => { for (const k of KEEP) if (s[k] === undefined) delete s.o[k]; else s.o[k] = s[k]; };
 // Move / turn / scale a snapshot around a point.
 export function transform(snap, { pivot = [0, 0], s = 1, d = 0, t = [0, 0], styles = true }) {
   const M = trs(0, 0, d, s);
   for (const q of snap) {
-    if (s !== 1) { restore(q); scaleObj(q.o, s, s, styles); } else if (q.o.w !== q.w || q.o.sx !== q.sx || q.o.cs !== q.cs || q.o.pts !== q.pts) { restore(q); touch(q.o); }
+    if (s !== 1) { restore(q); scaleObj(q.o, s, s, styles); } else if (q.o.w !== q.w || q.o.sx !== q.sx || q.o.vx !== q.vx || q.o.vy !== q.vy || q.o.cs !== q.cs || q.o.pts !== q.pts) { restore(q); touch(q.o); }
     const v = ap(M, [q.x - pivot[0], q.y - pivot[1]]);
     q.o.x = v[0] + pivot[0] + t[0]; q.o.y = v[1] + pivot[1] + t[1]; q.o.r = d ? normDeg(q.r + d) : q.r; if (q.o.g) q.o.gr = normDeg((q.gr || 0) + d);
   }
@@ -203,7 +204,7 @@ export function recentre(o) {
 export function toPath(o, cs = geo(o).cs) { // becomes a free shape
   if (o.fill.t === 'img' && !o.fill.box) o.fill = { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] };
   if (!o.name && o.k !== 'path') o.name = nameOf(o); if (o.k !== 'path') o.was = kindOf(o);
-  o.cs = clone(cs); o.k = 'path'; for (const k of ['pts', 'pulls', 'warp', 'mx', 'my', 'sx', 'sy', 'closed', 'curvy']) delete o[k]; o.p = {}; recentre(o); return o;
+  o.cs = clone(cs); o.k = 'path'; for (const k of ['pts', 'pulls', 'warp', 'mx', 'my', 'sx', 'sy', 'vx', 'vy', 'closed', 'curvy']) delete o[k]; o.p = {}; recentre(o); return o;
 }
 export function lineToShape(o) { // a stroke becomes a solid, painted in the line's color
   if (!isLine(o)) return o;
@@ -227,7 +228,8 @@ const same = (a, b) => a.w === b.w && a.h === b.h && a.bg === b.bg && a.sym === 
 export const packed = () => `[${S.doc.objs.map(packObj).join(',')}]`;
 export function resetHistory() { hist = [pack()]; pos = 0; emit('hist'); }
 const sane = o => { const b = geo(o).b; return isFinite(o.x + o.y + o.r + o.w + o.h + (o.sx || 1) + (o.sy || 1) + b.x0 + b.x1 + b.y0 + b.y1); };
-export function commit() { hook.before(hist[pos]); return record(); }
+let held = 0; export function hold(v) { if (v) { held ||= 1; return; } const d = held === 2; held = 0; if (d) commit(); } // while + or − is held down, all its steps become one undo step
+export function commit() { if (held) { held = 2; return true; } hook.before(hist[pos]); return record(); }
 export function record() {
   if (!S.doc.objs.every(sane)) { go(0); toast('That did not work, so nothing was changed.'); return false; }
   const p = pack(hist[pos]); if (same(p, hist[pos])) return false;
@@ -235,7 +237,7 @@ export function record() {
   emit('hist'); emit('changed'); emit('draw'); return true;
 }
 export const canUndo = () => pos > 0, canRedo = () => pos < hist.length - 1;
-function go(d) { // objects that are the same on both sides are kept as they are, so only real changes are redrawn
+function go(d) { hold(false); // objects that are the same on both sides are kept as they are, so only real changes are redrawn
   if (!hist[pos + d]) return; pos += d; const q = hist[pos], sym = S.doc.sym || 0, now = new Map(S.doc.objs.map(o => [packObj(o), o]));
   Object.assign(S.doc, { objs: q.o.map(t => now.get(t) || JSON.parse(t)), w: q.w, h: q.h, bg: q.bg, sym: q.sym }); S.sel = S.sel.filter(byId); S.nodeSel = null; S.pullSel = -1;
   if (q.sym !== sym) emit('mirror'); emit('sel'); emit('hist'); emit('changed'); emit('draw');
@@ -318,27 +320,31 @@ export function eraseWithLine(o) {
   const n = erase(cs, S.doc.objs.filter(q => !ls.includes(q) && !q.lock && !q.hide)); if (!n) return toast('The line is not touching anything yet. Put it over a shape first.');
   S.doc.objs = S.doc.objs.filter(q => !ls.includes(q)); S.sel = []; emit('sel'); commit(); emit('erased');
 }
+const MOST = 300, visible = parts => { const size = parts.map(p => Math.abs(G.area(p[0]))), big = Math.max(...size); return parts.filter((_, i) => size[i] > Math.max(.5, big * 2e-5)); }; // without the specks nobody can see
+const light = o => { const { cs, fz, ...q } = o; return clone(q); }; // a copy without its outline: every piece gets its own
 export function breakApart() {
-  const out = [], from = hook.all(sorted()); for (const o of from) {
-    const parts = G.islands(geo(o).solid); if (parts.length < 2) { out.push(o); continue; }
-    const line = isLine(o), src = clone(o), made = parts.map((cs, i) => { const c = noTwin(clone(src)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(src)} ${i + 1}`; toPath(c, cs); return c; });
-    S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made);
+  const out = [], from = hook.all(sorted()), done = []; for (const o of from) {
+    let parts = G.islands(geo(o).solid); if (parts.length < 2) { out.push(o); continue; } if (parts.length > MOST) parts = visible(parts); if (parts.length > MOST) return toast(`That would make ${parts.length} pieces. The most is ${MOST}.`);
+    const line = isLine(o), src = light(o), made = parts.map((cs, i) => { const c = noTwin(clone(src)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(src)} ${i + 1}`; toPath(c, cs); return c; });
+    done.push([o, made]); out.push(...made); if (out.length > MOST * 2) return toast('That would make too many pieces. Try fewer shapes at once.');
   }
+  for (const [o, made] of done) S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made);
   if (out.length === from.length) return toast('This shape is already one piece.');
   S.sel = out.map(o => o.id); emit('linked'); emit('sel'); commit(); toast(`Now ${out.length} separate pieces`);
 }
 
 // ---------- separate: the opposite of fuse ----------
-function place(o, T) { // put an object through any move, turn, flip or stretch, and keep it what it is whenever that is possible
+function place(o, T, twin) { // twin: the mirror half, where words stay readable. Put an object through any move, turn, flip or stretch, and keep it what it is whenever that is possible
   const at = ap(T, [o.x, o.y]), q = trs(0, 0, o.r), L = [T[0], T[1], T[2], T[3], 0, 0]; let A = mul(L, q), u = Math.hypot(A[0], A[1]), v = Math.hypot(A[2], A[3]);
   if (Math.abs(A[0] * A[2] + A[1] * A[3]) > u * v * .002) { // slanted: only its outline can follow
     if (o.k === 'line') o.pts = o.pts.map(p => ap(A, p)); else { toPath(o); at.splice(0, 2, ...ap(T, [o.x, o.y])); o.cs = xf(o.cs, A); } tie(o, A); o.stroke = { ...o.stroke, w: o.stroke.w * Math.sqrt(u * v) }; o.r = 0; o.x = at[0]; o.y = at[1]; touch(o); return o;
   }
-  o.x = o.y = o.r = 0; if (A[0] * A[3] - A[1] * A[2] < 0) flipObj(o, [0, 0], true); if (Math.abs(u - 1) + Math.abs(v - 1) > 1e-6) scaleObj(o, u, v, true); o.r = normDeg(deg(Math.atan2(A[1], A[0]))); o.x = at[0]; o.y = at[1]; touch(o); return o;
+  o.x = o.y = o.r = 0; const back = A[0] * A[3] - A[1] * A[2] < 0, words = back && twin && o.k === 'text'; if (words) { if (L[0] < 0) A = [-A[0], -A[1], A[2], A[3], 0, 0]; else o.p = { ...o.p, bend: -(o.p.bend || 0) }; } else if (back) flipObj(o, [0, 0], true); if (Math.abs(u - 1) + Math.abs(v - 1) > 1e-6) scaleObj(o, u, v, true); o.r = normDeg(deg(Math.atan2(A[1], A[0]))); o.x = at[0]; o.y = at[1]; touch(o); return o;
 }
-export function unfuse(objs = sorted()) { // a fused shape becomes the shapes it was made from
+export function unfuse(objs = sorted(), tried) { // a fused shape becomes the shapes it was made from
   const l = hook.all(objs).filter(o => o.fz), out = [], keep = objs.filter(o => !l.includes(o)); if (!l.length) return toast(objs.some(o => /^Fused/.test(o.name || '')) ? 'This one was fused in an older version, so it does not know its first shapes. Cut apart still works.' : 'None of these shapes was fused.');
-  for (const o of l) { const T = mul(mat(o), o.fz.m), made = copies(o.fz.o).map(q => place(q, T)); S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made); }
+  const need = new Set(), look = q => q.forEach(o => { if (o.k === 'text' && !fontReady(o.p.font)) need.add(o.p.font); if (o.fz) look(o.fz.o); }); l.forEach(o => look(o.fz.o)); if (need.size && !tried) { Promise.allSettled([...need].map(loadFont)).then(() => { if (l.every(o => S.doc.objs.includes(o))) unfuse(objs, true); }); return; } // words need their font before they can be placed
+  for (const o of l) { const T = mul(mat(o), o.fz.m), made = copies(o.fz.o).map(q => place(q, T, o.tw)); S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made); }
   S.sel = [...keep, ...out].map(o => o.id); emit('linked'); emit('sel'); commit(); emit('apart', out); toast(`Back to ${out.length} shapes`); return out;
 }
 export function cutApart(objs = sorted()) { // cut shapes wherever they overlap, so every part can be moved on its own
@@ -346,13 +352,15 @@ export function cutApart(objs = sorted()) { // cut shapes wherever they overlap,
   for (const o of from) {
     let X = xf(geo(o).solid, mat(o)), hit = false; const next = [];
     for (const p of all) { const I = X.length ? G.bool(p.cs, X, 'overlap') : [], L = I?.length && G.bool(p.cs, X, 'cut'), N = L && G.bool(X, p.cs, 'cut'); if (!N) { next.push(p); continue; } hit = true; if (L.length) next.push({ o: p.o, cs: L, hit }); next.push({ o, cs: I, hit }); X = N; }
-    if (X.length) next.push({ o, cs: X, hit }); all = next; if (all.length > 300) return toast('That would make more than 300 pieces. Try fewer shapes at once.');
+    if (X.length) next.push({ o, cs: X, hit }); all = next; if (all.length > MOST) return toast('That would make more than 300 pieces. Try fewer shapes at once.');
   }
-  if (!all.some(p => p.hit)) return toast('These shapes do not overlap. Put one on top of another first.'); const out = [];
+  if (!all.some(p => p.hit)) return toast('These shapes do not overlap. Put one on top of another first.'); const out = [], done = []; let many = 0;
   for (const o of from) {
-    const mine = all.filter(p => p.o === o); if (mine.length === 1 && !mine[0].hit) { out.push(o); continue; } const I = inv(mat(o)), line = isLine(o), parts = mine.flatMap(p => G.islands(p.cs)), big = Math.max(...parts.map(p => Math.abs(G.area(p[0]))));
-    const made = parts.filter(p => Math.abs(G.area(p[0])) > Math.max(.5, big * 2e-5)).map((cs, i) => { const c = noTwin(clone(o)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(o)} ${i + 1}`; return toPath(c, xf(cs, I)); }); S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made); out.push(...made);
+    const mine = all.filter(p => p.o === o); if (mine.length === 1 && !mine[0].hit) { out.push(o); continue; } const I = inv(mat(o)), line = isLine(o), parts = visible(mine.flatMap(p => G.islands(p.cs))), src = light(o); if ((many += parts.length) > MOST) return toast('That would make more than 300 pieces. Try fewer shapes at once.');
+    const made = parts.map((cs, i) => { const c = noTwin(clone(src)); c.id = newId(); delete c.g; delete c.gr; delete c.fz; if (line) { c.fill = { ...c.fill, t: 'solid', a: c.stroke.color }; c.stroke.on = false; } c.name = `${nameOf(o)} ${i + 1}`; return toPath(c, xf(cs, I)); }); done.push([o, made]); out.push(...made);
   }
+  for (const [o, made] of done) S.doc.objs.splice(S.doc.objs.indexOf(o), 1, ...made);
+  for (const o of out) if (o.tw && from.some(q => q.tw === o.tw && !out.includes(q))) noTwin(o); // its other half is in pieces now, but this one stays
   S.sel = out.map(o => o.id); emit('linked'); emit('sel'); commit(); emit('cut'); toast(`Now ${out.length} separate pieces. Click one and drag it away.`); return out;
 }
 

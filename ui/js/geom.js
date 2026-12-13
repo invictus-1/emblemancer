@@ -259,7 +259,43 @@ function sized(list) {
   const b = bounds(list.flat()), big = Math.max(b.x1 - b.x0, b.y1 - b.y0) || 1;
   return big > 300 && big < 4000 ? 1 : 1000 / big;
 }
+// Outlines that cross themselves thousands of times (crazy sliders on top of each other) would keep the solver busy for minutes.
+// Those are first turned into short straight lines, without specks nobody can see. The very worst are drawn once and traced. Every other outline keeps its exact curves.
+const dots = cs => cs.reduce((n, c) => n + c.n.length, 0), WORST = 5000;
+function crossings(cs) { // how often an outline crosses itself. Stops counting at WORST
+  if (dots(cs) < 400) return 0; const l = []; for (const P of flatten(cs, 2)) for (let i = 0; i + 1 < P.pts.length; i++) { const a = P.pts[i], b = P.pts[i + 1]; l.push(a[0] < b[0] ? [a[0], a[1], b[0], b[1]] : [b[0], b[1], a[0], a[1]]); }
+  l.sort((a, b) => a[0] - b[0]); const on = []; let hits = 0, work = 0;
+  for (const s of l) {
+    let k = 0; const dx = s[2] - s[0], dy = s[3] - s[1], lo = Math.min(s[1], s[3]), hi = Math.max(s[1], s[3]); work += on.length;
+    for (const q of on) { if (q[2] <= s[0]) continue; on[k++] = q; if (Math.max(q[1], q[3]) <= lo || Math.min(q[1], q[3]) >= hi) continue; const ex = q[2] - q[0], ey = q[3] - q[1], d = dx * ey - dy * ex; if (!d) continue; const u = ((q[0] - s[0]) * ey - (q[1] - s[1]) * ex) / d, v = ((q[0] - s[0]) * dy - (q[1] - s[1]) * dx) / d; if (u > 1e-6 && u < 1 - 1e-6 && v > 1e-6 && v < 1 - 1e-6) hits++; }
+    on.length = k; on.push(s); if (hits > WORST || work > 6e6) return WORST;
+  } return hits;
+}
+function thinner(l, z, tol, most) { // l: lists of points. Leaves out what is too small to see, and a little more each round until few enough are left
+  const size = p => { let s = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; s += p[i][0] * q[1] - q[0] * p[i][1]; } return Math.abs(s / 2); }; l = l.map(q => ({ ...q, a: q.c ? size(q.p) : Infinity }));
+  for (let k = 0; k < 7; k++, tol *= 1.8) {
+    l = l.filter(q => q.a > tol * tol * 8); for (const q of l) { if (!q.c) { q.p = thin(q.p, tol); continue; } const h = q.p.length >> 1; q.p = [...thin(q.p.slice(0, h + 1), tol).slice(0, -1), ...thin([...q.p.slice(h), q.p[0]], tol).slice(0, -1)]; }
+    l = l.filter(q => !q.c || q.p.length > 2); if (l.reduce((n, q) => n + q.p.length, 0) <= most) break;
+  } return l.map(q => poly(q.p, q.c));
+}
+const span = cs => { const b = bounds(cs); return Math.max(b.x1 - b.x0, b.y1 - b.y0) || 1; };
+const light = (cs, most) => { const n = dots(cs), z = span(cs); return thinner(flatten(cs, n > 12000 ? 1 : n > 5000 ? 2 : 4).map(P => ({ c: P.c, p: P.c ? P.pts.slice(0, -1) : P.pts })), z, z / 4000, most); };
+function retrace(cs, most = 6000, size = 1400, pen) { // pen: only the line around it, this wide. Draw it large, then walk along the edge of the ink. Always equally quick, and nothing crosses anything afterwards
+  const b = bounds(cs), z = span(cs) + (pen || 0), k = size / z; if (pen) { b.x0 -= pen / 2; b.x1 += pen / 2; b.y0 -= pen / 2; b.y1 += pen / 2; } const W = Math.ceil((b.x1 - b.x0) * k) + 4, H = Math.ceil((b.y1 - b.y0) * k) + 4, c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(k, 0, 0, k, 2 - b.x0 * k, 2 - b.y0 * k); if (pen) { g.lineWidth = pen; g.lineJoin = 'round'; g.stroke(path2d(cs)); } else g.fill(path2d(cs.filter(q => q.c)), 'evenodd');
+  const D = g.getImageData(0, 0, W, H).data, A = (x, y) => D[(y * W + x) * 4 + 3], next = new Int32Array(W * H * 2).fill(-1), starts = []; // every edge between two dots has a number: 2 * dot, + 1 when it goes down
+  for (let y = 0; y + 1 < H; y++) for (let x = 0, l = 0; x + 1 < W; x++) {
+    const i = y * W + x; if (!x) l = (A(0, y) > 127 ? 1 : 0) | (A(0, y + 1) > 127 ? 8 : 0); const r = (D[(i + 1) * 4 + 3] > 127 ? 2 : 0) | (D[(i + W + 1) * 4 + 3] > 127 ? 4 : 0), v = l | r; l = (r & 2 ? 1 : 0) | (r & 4 ? 8 : 0); if (!v || v === 15) continue;
+    const T = i * 2, R = (i + 1) * 2 + 1, B = (i + W) * 2, L = i * 2 + 1, tl = v & 1, tr = v & 2, br = v & 4, bl = v & 8, go = (a, b) => { next[a] = b; starts.push(a); };
+    if (v === 5) { go(L, T); go(R, B); } else if (v === 10) { go(T, R); go(B, L); } else go(!tl && tr ? T : !tr && br ? R : !br && bl ? B : L, tl && !tr ? T : tr && !br ? R : br && !bl ? B : L);
+  }
+  const at = e => { const i = e >> 1, x = i % W, y = (i - x) / W, d = e & 1, a = A(x, y), o = d ? A(x, y + 1) : A(x + 1, y), t = (127.5 - a) / (o - a); return [(x + (d ? 0 : t) + .5 - 2) / k + b.x0, (y + (d ? t : 0) + .5 - 2) / k + b.y0]; }, l = [];
+  for (const s of starts) { if (next[s] < 0) continue; const p = []; let e = s; while (next[e] >= 0) { p.push(at(e)); const n = next[e]; next[e] = -1; e = n; } if (p.length > 3) l.push({ c: true, p }); }
+  return thinner(l, z, .3 / k, most);
+}
+function easy(cs) { const n = crossings(cs); return n >= WORST ? retrace(cs) : n > 900 ? light(cs, 2000) : cs; }
+const slim = cs => dots(cs) > 9000 ? light(cs, 6000) : cs;
 export function tidy(cs, winding = true) {
+  cs = easy(cs);
   const s = sized([cs]), p = toPK(s === 1 ? cs : scale(cs, s), winding); let r = null;
   try { r = p.simplify(); } catch { r = null; }
   const out = r ? fromPK(p) : null; p.delete();
@@ -273,12 +309,12 @@ export function bool(a, b, op, piled) { // piled: b came from heap(). op: union 
   if (!a.length) return op === 'union' || op === 'punch' ? b : [];
   const A = bounds(a), B = bounds(b); if (A.x1 < B.x0 || B.x1 < A.x0 || A.y1 < B.y0 || B.y1 < A.y0) return op === 'overlap' ? [] : op === 'cut' ? a : a.concat(b); // nowhere near each other
   if (op === 'punch') { const x = bool(a, b, 'cut'), y = bool(b, a, 'cut'); return x && y ? x.concat(y) : null; } // clean separate outlines
-  const s = sized([a, b]), O = PK.PathOp, OP = { union: O.UNION, cut: O.DIFFERENCE, overlap: O.INTERSECT }[op];
+  const a0 = a, b0 = b; a = easy(a); if (!piled) b = easy(b); const knot = a !== a0 || b !== b0, s = sized([a, b]), O = PK.PathOp, OP = { union: O.UNION, cut: O.DIFFERENCE, overlap: O.INTERSECT }[op];
   for (const j of [0, .0137, -.0311, .071]) { // a tiny nudge if the exact case confuses the solver
     const p = toPK(s === 1 ? a : scale(a, s)), q = toPK(xf(b, [s, 0, 0, s, j, j * .73]), piled); let r = null;
     try { r = p.op(q, OP); } catch { r = null; }
     const out = r ? fromPK(p) : null; p.delete(); q.delete();
-    if (out) return s === 1 ? out : scale(out, 1 / s);
+    if (out) { const l = s === 1 ? out : scale(out, 1 / s); return knot ? slim(l) : l; }
   }
   return null;
 }
@@ -288,14 +324,15 @@ export const overlap = (a, b) => bool(a, b, 'overlap') || a;
 
 // Turn a line into a solid shape. Round caps/joins are added as real circles so node counts stay small.
 export function outline(cs, w, cap = 'round', join = 'round') {
-  const list = [];
-  for (const c of cs) {
-    if (c.n.length < 2) continue; const dots = [];
-    const p = toPK([c]), CAP = PK.StrokeCap, J = PK.StrokeJoin;
-    let body = [], ok = false; try { ok = p.stroke({ width: w, cap: cap === 'square' ? CAP.SQUARE : CAP.BUTT, join: join === 'miter' ? J.MITER : J.BEVEL, miter_limit: 8 });
+  cs = easy(cs);
+  if (dots(cs) > 800 && join === 'round' && cs.every(c => c.c)) return retrace(cs, 6000, 1400, w); const list = [], all = cs.length > 8 && join === 'round' && cs.every(c => c.c); // many closed contours go through the solver together
+  for (const c of all ? [cs[0]] : cs) {
+    if (c.n.length < 2 && !all) continue; const dots = [];
+    const p = toPK(all ? cs : [c]), CAP = PK.StrokeCap, J = PK.StrokeJoin, many = all || c.n.length > 40; // with many corners the solver makes its own round ones: much quicker
+    let body = [], ok = false; try { ok = p.stroke({ width: w, cap: cap === 'square' ? CAP.SQUARE : many && cap === 'round' ? CAP.ROUND : CAP.BUTT, join: join === 'miter' ? J.MITER : many && join === 'round' ? J.ROUND : J.BEVEL, miter_limit: 8 });
       if (ok) { p.setFillType(PK.FillType.WINDING); p.simplify(); body = fromPK(p); }
     } catch { body = []; } finally { p.delete(); }
-    c.n.forEach((n, i) => {
+    if (!many) c.n.forEach((n, i) => {
       const end = !c.c && (i === 0 || i === c.n.length - 1);
       if (end ? cap !== 'round' : join !== 'round') return;
       if (!end) { // smooth joins need no circle
@@ -331,9 +368,9 @@ export function thin(pts, tol) { // Ramer-Douglas-Peucker
   return pts.filter((_, i) => keep[i]);
 }
 export function islands(cs) { // separate pieces, each keeping its own holes
-  const first = c => at(seg(c, 0), .37), ps = cs.map(c => flatten([c], 8));
-  const depth = cs.map((c, i) => ps.reduce((k, q, j) => k + (j !== i && inside(q, first(c)) ? 1 : 0), 0));
+  const ps = cs.map(c => flatten([c], 8)), bs = cs.map(c => bounds([c])), fs = cs.map(c => at(seg(c, 0), .37)), within = (j, p) => { const b = bs[j]; return p[0] >= b.x0 && p[0] <= b.x1 && p[1] >= b.y0 && p[1] <= b.y1 && inside(ps[j], p); };
+  const depth = cs.map((c, i) => { let k = 0; for (let j = 0; j < cs.length; j++) if (j !== i && within(j, fs[i])) k++; return k; });
   const out = []; cs.forEach((c, i) => { if (depth[i] % 2 === 0) out.push({ i, d: depth[i], cs: [c] }); });
-  cs.forEach((c, i) => { if (depth[i] % 2) out.find(o => o.d === depth[i] - 1 && inside(ps[o.i], first(c)))?.cs.push(c); });
+  cs.forEach((c, i) => { if (depth[i] % 2) out.find(o => o.d === depth[i] - 1 && within(o.i, fs[i]))?.cs.push(c); });
   return out.map(o => o.cs);
 }

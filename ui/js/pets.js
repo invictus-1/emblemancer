@@ -3,17 +3,29 @@ import { hash, circ, F, fig, bat, spider, SIGN } from './rare.js';
 import { sinkOn } from './parts.js';
 import { TOYS } from './toys.js';
 import { set, sound, keepSettings, THEMES } from './settings.js';
+import { log } from './log.js';
 const TAU = Math.PI * 2, { sin, cos, floor, min, max, abs, hypot, PI, atan2, random } = Math, lerp = (a, b, t) => a + (b - a) * t, any = l => l[floor(random() * l.length)], INK = '#000000', WHITE = '#ffffff', GOLD = '#ffd21f';
 const home = document.getElementById('home'), isHome = () => document.body.classList.contains('home');
 
 // ---------- scene and change-over, drawn by worldworker.js ----------
-let w = null, job = null, id = 0;
-export function initWorld() {
+let w = null, job = null, id = 0, fails = 0, used = false, beat = null;
+// Every 20 seconds: does the scene still move? If not, the diary says so and the helper starts again.
+function heard(b) {
+  const stuck = beat?.n === b.n && beat.on && b.live; beat = { n: b.n, on: b.live, asked: 0 }; if (!stuck) { fails = 0; return; }
+  const mine = w; let run = true; setTimeout(() => { run = false; }, 1000); // a locked or sleeping screen stops everything, and that is fine. So first see if the rest of the app still moves
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (run && w === mine) { log('ERROR the scene stood still, starting it again'); restart(); } }));
+}
+const restart = () => { w?.terminate(); w = null; beat = null; if (++fails < 6) { startWorker(); world(); } };
+setInterval(() => { if (!w || document.hidden || !isHome() || !set.world || !set.motion) { beat = null; return; } if (beat?.asked > 1) { log('ERROR the scene helper does not answer, starting it again'); return restart(); } if (beat) beat.asked++; else beat = { n: -1, on: false, asked: 1 }; w.postMessage({ beat: 1 }); }, 20000);
+function startWorker() { // if it ever stops, it starts again on two new canvases. After five times the Gallery stays plain
   try {
-    const a = document.getElementById('world'), b = document.getElementById('wipe'), k = new Worker(new URL('./worldworker.js', import.meta.url), { type: 'module' }); k.onerror = () => { w = null; document.body.classList.remove('alive'); swap(); b.hidden = true; };
-    k.onmessage = ({ data: m }) => { if (m.shown) document.body.classList.toggle('alive', !!set.world); else if (job && m.covered === job.id) { swap(); requestAnimationFrame(() => requestAnimationFrame(() => w?.postMessage({ ready: m.covered }))); } else if (m.done === id) b.hidden = true; };
-    const c = a.transferControlToOffscreen(), d = b.transferControlToOffscreen(); k.postMessage({ world: c, wipe: d }, [c, d]); w = k;
-  } catch { w = null; } // then the Gallery stays plain
+    const [a, b] = ['world', 'wipe'].map(n => { const o = document.getElementById(n); if (!used) return o; const c = o.cloneNode(); c.hidden = o.hidden; o.replaceWith(c); return c; }), k = new Worker(new URL('./worldworker.js', import.meta.url), { type: 'module' }); k.onerror = e => { log('ERROR scene helper stopped:', e.message || 'could not start', `${(e.filename || '').split('/').pop()}:${e.lineno || ''}`); k.terminate(); beat = null; w = null; document.body.classList.remove('alive'); swap(); b.hidden = true; if (++fails < 6) setTimeout(() => { startWorker(); world(); }, 300 * fails); };
+    k.onmessage = ({ data: m }) => { if (m.shown) document.body.classList.toggle('alive', !!set.world); else if (job && m.covered === job.id) { swap(); requestAnimationFrame(() => requestAnimationFrame(() => w?.postMessage({ ready: m.covered }))); } else if (m.done === id) b.hidden = true; if (m.oops) log('ERROR scene:', m.oops); if (m.beat) heard(m.beat); };
+    const c = a.transferControlToOffscreen(), d = b.transferControlToOffscreen(); used = true; k.postMessage({ world: c, wipe: d }, [c, d]); w = k;
+  } catch (e) { log('ERROR no scene helper:', e.message); w = null; } // then the Gallery stays plain
+}
+export function initWorld() {
+  startWorker();
   let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(world, 200); }); document.addEventListener('visibilitychange', wake);
   home.addEventListener('click', e => { if (set.world && set.motion && !e.target.closest('button, .card, input, a')) { const b = home.getBoundingClientRect(); w?.postMessage({ poke: [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height] }); sound('tick'); } });
 }
@@ -23,7 +35,7 @@ export function world() { // call when the Gallery opens or closes, and after a 
 }
 function swap() { const f = job?.f; job = null; f?.(); }
 export function changeTheme(k, f) { // f puts the new theme in place, hidden behind the curtain
-  swap(); if (!w || !set.motion) return f(); const b = document.getElementById('wipe'), h = min(innerHeight, set.fast ? 360 : 600); job = { id: ++id, f }; b.hidden = false; w.postMessage({ change: { id, theme: k, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h) } }); const n = id; setTimeout(() => { if (job?.id === n) swap(); }, 1800); setTimeout(() => { if (id === n) b.hidden = true; }, 4500);
+  swap(); if (!w || !set.motion) return f(); const b = document.getElementById('wipe'), h = min(innerHeight, set.fast ? 360 : 600); job = { id: ++id, f }; b.hidden = false; w.postMessage({ change: { id, theme: k, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h) } }); const n = id; setTimeout(() => { if (job?.id === n) { log('theme change took too long, so its animation was cut short'); swap(); } }, 1800); setTimeout(() => { if (id === n) b.hidden = true; }, 4500);
 }
 
 // ---------- pets ----------

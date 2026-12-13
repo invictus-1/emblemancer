@@ -3,6 +3,7 @@ import * as M from './model.js';
 import { S, geo, mat, on, emit, toast, selected, byId, frame, touch, commit } from './model.js';
 import * as G from './geom.js';
 import { SHAPES } from './shapes.js';
+import { log } from './log.js';
 import { drawObj, STILL, spec, ink, reach, forget } from './render.js';
 import { drawParts, hush } from './parts.js';
 import * as Mir from './mirror.js';
@@ -77,7 +78,7 @@ function startFx() {
 function stopFx() { if (!fx || (!fxOn && !fxWait)) return; fx.w.postMessage({ stop: 1 }); fx.c.style.zIndex = 0; fxOn = false; fxWait = 0; fxId++; }
 function initFx() {
   try {
-    const c = document.getElementById('fx'), w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = () => { stopFx(); fx = null; redraw(); };
+    const c = document.getElementById('fx'), w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onerror = e => { log('ERROR particle helper stopped:', e.message || 'could not start'); stopFx(); fx = null; redraw(); };
     w.onmessage = ({ data: m }) => { if (m.ready) { fx = { w, c }; wake(); } else if (m.lost) { stopFx(); redraw(); } else if (m.shown === fxId && fxWait && !dirty) { fxOn = true; c.style.zIndex = 2; } };
     const o = c.transferControlToOffscreen(); w.postMessage({ canvas: o }, [o]);
   } catch { fx = null; } // then the page itself draws them
@@ -158,10 +159,11 @@ function edgeOf(o, p, ends) { // closest place on an object's edge, in page coor
   if (n.P.c ? G.inside(g.polys, [n.x + nx * e, n.y + ny * e]) : (q[0] - n.x) * nx + (q[1] - n.y) * ny < 0) { nx = -nx; ny = -ny; }
   const a = ap(m, [sg[0], sg[1]]), b = ap(m, [sg[6], sg[7]]); return { o, d: n.d, p: ap(m, [n.x, n.y]), n: ap(turn, [nx, ny]), tan: ap(turn, [n.tx, n.ty]), in: n.P.c && G.inside(g.polys, q), closed: n.P.c, get polys() { return G.flatten(xf(g.cs, m)); }, straight: st, seg: st ? [a, b] : null, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], len: dist(a, b) };
 }
-const stick = (p, not) => S.line.stick ? cling(p, not) : S.magnet ? corner(p, new Set([not])) : null;
+const own = o => new Set(M.hook.all([o]).map(q => q.id)), stick = (p, not) => S.line.stick ? cling(p, not) : S.magnet ? corner(p, not) : null; // own: never hold on to your own mirror half
+function midline(p, o) { if (!o.tw) return null; const c = o.tc || Mir.middle(), m = Mir.mode(), q = [...p]; let hit = null; for (const i of [0, 1]) if (m & (i + 1) && Math.abs(p[i] - c[i]) < px(6)) { q[i] = c[i]; hit = q; } return hit; } // both halves meet exactly on the mirror line
 function cling(p, not) { // pull a line end onto the nearest edge or corner
   let best = null, bd = px(12);
-  for (const o of S.doc.objs) { if (o.hide || o.id === not) continue; const b = M.worldBox(o); if (p[0] < b.x0 - bd || p[0] > b.x1 + bd || p[1] < b.y0 - bd || p[1] > b.y1 + bd) continue; const m = mat(o), q = ap(inv(m), p); for (const c of geo(o).cs) for (const n of c.n) { const d = dist(n, q) * .7; if (d < bd) { bd = d; best = ap(m, n); } } if (bd > px(5) || !best) { const n = G.nearest(geo(o).polys, q); if (n.d < bd) { bd = n.d; best = ap(m, [n.x, n.y]); } } } return best;
+  for (const o of S.doc.objs) { if (o.hide || not?.has(o.id)) continue; const b = M.worldBox(o); if (p[0] < b.x0 - bd || p[0] > b.x1 + bd || p[1] < b.y0 - bd || p[1] > b.y1 + bd) continue; const m = mat(o), q = ap(inv(m), p); for (const c of geo(o).cs) for (const n of c.n) { const d = dist(n, q) * .7; if (d < bd) { bd = d; best = ap(m, n); } } if (bd > px(5) || !best) { const n = G.nearest(geo(o).polys, q); if (n.d < bd) { bd = n.d; best = ap(m, [n.x, n.y]); } } } return best;
 }
 // ---------- corners: the dots, tips and line ends that the magnet can hold on to. Spikes made with Pull count too ----------
 const TIPS = new WeakMap(); // worked out once for every version of an outline
@@ -240,7 +242,7 @@ function selectDown(p, e) {
 function moveDrag(p, click, inFrame) {
   const s = selected(), snap = M.snapshot(s), f = frame(s), ids = new Set(M.hook.all(s).map(o => o.id)); let go = false;
   let K = null; return { settle: solo(s), boxes: S.doc.objs.filter(o => !ids.has(o.id) && !o.hide).map(M.worldBox), get corners() { return K ||= cornersFor(s, ids); },
-    move(q, e) { let t = [q[0] - p[0], q[1] - p[1]]; if (!go && Math.hypot(...t) < px(3)) return; if (!go) { go = true; goLive(s); } if (e.shiftKey) t = Math.abs(t[0]) > Math.abs(t[1]) ? [t[0], 0] : [0, t[1]];
+    move(q, e) { let t = [q[0] - p[0], q[1] - p[1]]; if (!go && Math.hypot(...t) < px(3)) return; if (!go) { go = true; if (S.magnet) this.corners; goLive(s); } if (e.shiftKey) t = Math.abs(t[0]) > Math.abs(t[1]) ? [t[0], 0] : [0, t[1]];
       if (ctrl(e)) { // straight or diagonal only, in steps of 10, with a stronger magnet
         const a = Math.abs(step(deg(Math.atan2(t[1], t[0])), 45)), i = a % 180 === 0 ? 0 : a === 90 ? 1 : -1; if (i < 0) { const n = step(Math.max(Math.abs(t[0]), Math.abs(t[1])), TEN); t = [Math.sign(t[0]) * n, Math.sign(t[1]) * n]; guides = []; } else { const l = [0, 0]; l[i] = t[i]; const m = magnet(f, l, 18)[i]; guides = guides.filter(g => g[0][i] === g[1][i]); t = [0, 0]; t[i] = m !== l[i] ? m : step(l[i], TEN); }
       } else t = magnet(f, t); if (ctrl(e)) { this.tip = ''; this.pin = null; } this.rules = ctrl(e) && (t[0] || t[1]) ? [[f.c, [f.c[0] + t[0], f.c[1] + t[1]]]] : null;
@@ -274,10 +276,10 @@ function boxDrag(p, e) {
 
 // ---------- shapes & text ----------
 function shapeDown(p) {
-  const d = SHAPES[S.shape], ar = d.ar || 1; let o = null; p = (S.magnet && corner(p)) || p;
+  const d = SHAPES[S.shape], ar = d.ar || 1, at = p; let o = null; p = (S.magnet && corner(p)) || p; // at: where the mouse really went down
   const mk = (x, y, w, h) => { if (!o) { o = M.make(S.shape); M.add([o]); goLive([o]); } Object.assign(o, { x, y, w: Math.max(4, w), h: Math.max(4, h) }); touch(o); dirty = true; };
-  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && Math.hypot(dx, dy) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.altKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space || e.shiftKey) { mk(p[0], p[1], w * 2, h * 2); emit('num'); return; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
-    up() { if (!o) { const z = Math.min(S.doc.w, S.doc.h) * .35; mk(p[0], p[1], ar > 1 ? z * Math.min(ar, 1.8) : z * ar, ar > 1 ? z * Math.min(ar, 1.8) / ar : z); } emit('born', [o]); sound('place'); setTool('select'); commit(); } };
+  return { settle: true, move(q, e) { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!o && dist(q, at) < px(5)) return; let w = Math.abs(dx), h = Math.abs(dy); if (!e.altKey || ctrl(e)) { const k = Math.max(w / ar, h); w = k * ar; h = k; } if (space || e.shiftKey) { mk(p[0], p[1], w * 2, h * 2); emit('num'); return; } mk(p[0] + Math.sign(dx || 1) * w / 2, p[1] + Math.sign(dy || 1) * h / 2, w, h); emit('num'); },
+    up() { if (!o) { const z = Math.min(S.doc.w, S.doc.h) * .35; mk(at[0], at[1], ar > 1 ? z * Math.min(ar, 1.8) : z * ar, ar > 1 ? z * Math.min(ar, 1.8) / ar : z); } emit('born', [o]); sound('place'); setTool('select'); commit(); } };
 }
 function textDown(p) { return { move() { }, up() { const k = Math.min(S.doc.w, S.doc.h) / 700, o = M.make('text', { x: p[0], y: p[1], p: { text: 'TEXT', font: set.font || 'cinzel', space: 4, bend: 0 }, sx: k, sy: k }); M.add([o]); emit('born', [o]); sound('place'); setTool('select'); commit(); emit('editText'); } }; }
 
@@ -356,7 +358,7 @@ function nodeDrag(o, ci, i, p, made, cen) {
   S.nodeSel = [ci, i]; emit('ui'); let go = false, list = [];
   return { move(q, e) {
     if (!go && dist(p, q) < px(3)) return; if (!go) { go = true; if (o.k !== 'line' && !M.raw(o)) freeShape(o); S.nodeSel = [ci, i]; if (cen) list = partners(o, ci, i); goLive([o]); }
-    this.rules = this.pin = null; guides = []; if (ctrl(e)) { const nb = beside(o, ci, i); q = neatDot(q, nb); this.rules = nb.map(a => [a, q]); } else { const end = o.k === 'line' && !o.closed && (i === 0 || i === o.pts.length - 1), c = end ? stick(q, o.id) : S.magnet && corner(q, new Set([o.id])); if (c) q = this.pin = c; else if (S.magnet) { q = [...q]; for (const a of beside(o, ci, i)) for (const k of [0, 1]) if (Math.abs(a[k] - q[k]) < px(5)) { q[k] = a[k]; guides.push([a, q]); } } }
+    this.rules = this.pin = null; guides = []; if (ctrl(e)) { const nb = beside(o, ci, i); q = neatDot(q, nb); this.rules = nb.map(a => [a, q]); } else { const end = o.k === 'line' && !o.closed && (i === 0 || i === o.pts.length - 1), not = own(o), c = (end ? stick(q, not) : S.magnet && corner(q, not)) || (S.magnet && midline(q, o)); if (c) q = this.pin = c; else if (S.magnet) { q = [...q]; for (const a of beside(o, ci, i)) for (const k of [0, 1]) if (Math.abs(a[k] - q[k]) < px(5)) { q[k] = a[k]; guides.push([a, q]); } } }
     for (const s of list) if (s.self) { const c = Mir.middle(); q = [s.b & 1 ? c[0] : q[0], s.b & 2 ? c[1] : q[1]]; }
     const l = ap(inv(mat(o)), q); if (o.k === 'line') o.pts[i] = l; else { const n = o.cs[ci].n[i], dx = l[0] - n[0], dy = l[1] - n[1]; for (let k = 0; k < 6; k += 2) { n[k] += dx; n[k + 1] += dy; } } pairUp(o, ci, i, list); touch(o); dirty = true; hot = { p: scr(q), t: 0 }; emit('num');
   }, up() { if (go || made) { M.recentre(o); commit(); emit('ui'); } } };
@@ -430,7 +432,7 @@ function pullDrag(o, i, what, p) {
       if (dist(p, q) < px(6)) return; go = true; if (M.isLine(o)) M.lineToShape(o); let l = ap(inv(mat(o)), p), n = G.nearest(geo(o).polys, l); if (o.pulls?.length && G.nearest(geo(o).basePolys, [n.x, n.y]).d > 1) { M.toPath(o); n = G.nearest(geo(o).polys, ap(inv(mat(o)), p)); }
       const b = ctrl(e) ? neatBase(o, [n.x, n.y]) : [n.x, n.y]; o.pulls = [...(o.pulls || []), { b, t: b, w: ctrl(e) ? Math.max(TEN, step(K.width, TEN)) : K.width, kind: K.kind, n: K.copies, m: cen ? Mir.mode() : K.mirror, ...(cen && o.r ? { mr: o.r } : {}) }]; S.pullSel = i = o.pulls.length - 1; goLive([o]); emit('sel'); S.pullSel = i; emit('ui');
     }
-    const l0 = !ctrl(e) && what === 't' && S.magnet && cling(q, o.id), l = ap(inv(mat(o)), l0 || q), u = { ...o.pulls[i] }; this.pin = l0 || null;
+    const l0 = !ctrl(e) && what === 't' && S.magnet && (cling(q, own(o)) || midline(q, o)), l = ap(inv(mat(o)), l0 || q), u = { ...o.pulls[i] }; this.pin = l0 || null;
     if (what === 't') { u.t = l; if (ctrl(e)) { const a0 = away(o, u.b), L = step(dist(u.b, l), TEN), a = rad(a0 + step(deg(Math.atan2(l[1] - u.b[1], l[0] - u.b[0])) - a0, 15)); u.t = [u.b[0] + Math.cos(a) * L, u.b[1] + Math.sin(a) * L]; } } else if (what === 'w') { const L = dist(u.b, u.t) || 1; u.w = K.width = Math.max(ctrl(e) ? TEN : 2, step(2 * Math.abs((l[0] - u.b[0]) * -(u.t[1] - u.b[1]) + (l[1] - u.b[1]) * (u.t[0] - u.b[0])) / L, ctrl(e) ? TEN : 1)); emit('ui'); } else { const n = G.nearest(geo(o).basePolys, l), d = [u.t[0] - u.b[0], u.t[1] - u.b[1]], b = ctrl(e) ? neatBase(o, l) : [n.x, n.y]; u.b = b; u.t = [b[0] + d[0], b[1] + d[1]]; }
     o.pulls = o.pulls.map((v, j) => j === i ? u : v); touch(o); dirty = true; emit('num');
   }, up() { if (!go) return; if (what === 't' && dist(o.pulls[i].b, o.pulls[i].t) < px(5)) { o.pulls = o.pulls.filter((_, j) => j !== i); S.pullSel = -1; touch(o); } commit(); emit('ui'); sound('snap'); } };

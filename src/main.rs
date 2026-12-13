@@ -54,6 +54,15 @@ fn export_path(name: &str) -> Res<PathBuf> {
     Ok(exports().join(n))
 }
 
+// ---------- log: a diary for finding mistakes. It stays on this PC ----------
+fn log_path() -> PathBuf { saves().join("log.txt") }
+fn write_log(text: &str) {
+    let p = log_path();
+    let _ = fs::create_dir_all(saves());
+    if fs::metadata(&p).is_ok_and(|m| m.len() > 200_000) { let _ = fs::rename(&p, p.with_extension("old.txt")); } // never more than two small files
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&p) { let _ = std::io::Write::write_all(&mut f, text.as_bytes()); }
+}
+
 // ---------- updates: newest GitHub release ----------
 struct Release { version: String, url: String, sha: String }
 fn latest() -> Res<Release> {
@@ -131,6 +140,15 @@ fn api(cmd: &str, arg: &str, body: &[u8], px: &EventLoopProxy<Msg>) -> Res<Optio
             c.spawn().map_err(err)?;
             text("ok".into())
         }
+        "log" => { write_log(&String::from_utf8_lossy(body)); text("ok".into()) }
+        "readlog" => { let old = fs::read_to_string(log_path().with_extension("old.txt")).unwrap_or_default(); text(old + &fs::read_to_string(log_path()).unwrap_or_default()) }
+        "showlog" => {
+            let mut c = Command::new("explorer");
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::raw_arg(&mut c, format!("/select,\"{}\"", log_path().display()));
+            c.spawn().map_err(err)?;
+            text("ok".into())
+        }
         "version" => text(VERSION.into()),
         "check" => text(check()?),
         "install" => text(install()?),
@@ -161,6 +179,7 @@ fn watch(view: &wry::WebView) {
         let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
         unsafe {
             args.ProcessFailedKind(&mut kind)?;
+            write_log(&format!("   ERROR a part of the page engine stopped (kind {}), {} s after the start\n", kind.0, born.elapsed().as_secs()));
             if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { page.Reload()?; }
         }
         if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {

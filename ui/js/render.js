@@ -150,4 +150,4 @@ export function inkBox() { // everything, including glow
   return x0 === Infinity ? { x: 0, y: 0, w: S.doc.w, h: S.doc.h } : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 // A copy of an object with its final outline worked out, so a worker can draw it without fonts or the shape solver.
-export const bake = o => { const { pts, pulls, warp, mx, my, fz, ...r } = o, open = o.k === 'line' && !o.closed; return { ...r, k: 'path', p: {}, cs: geo(o).cs, fill: open ? { ...o.fill, t: 'none' } : o.fill.t === 'img' && !o.fill.box ? { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] } : o.fill }; };
+export const bake = o => { const { pts, pulls, warp, mx, my, vx, vy, fz, ...r } = o, open = o.k === 'line' && !o.closed; return { ...r, k: 'path', p: {}, cs: geo(o).cs, fill: open ? { ...o.fill, t: 'none' } : o.fill.t === 'img' && !o.fill.box ? { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] } : o.fill }; };

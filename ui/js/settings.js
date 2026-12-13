@@ -1,11 +1,12 @@
 // Storage, settings, themes and sounds.
+import { log, logSettings } from './log.js';
 import { tune, setOwn, BEAT, HOME } from './tunes.js';
 export const NATIVE = location.hostname === 'emb.localhost';
 
 // ---------- storage: real files in the Windows app, IndexedDB when opened in a browser ----------
 let db; const idb = () => db ||= new Promise((ok, no) => { const r = indexedDB.open('emblemancer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const tx = async (m, f) => { const s = (await idb()).transaction('kv', m).objectStore('kv'); return new Promise((ok, no) => { const r = f(s); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
-const api = async (path, opt) => { const r = await fetch('/api/' + path, opt); if (!r.ok) throw new Error(await r.text() || r.status); return r; };
+const api = async (path, opt) => { const r = await fetch('/api/' + path, opt); if (!r.ok) { const m = await r.text() || r.status; log('ERROR', path.split('/')[0], m); throw new Error(m); } return r; };
 export const kv = NATIVE ? {
   get: async k => { const r = await fetch('/api/kv/' + k); return r.status === 404 ? null : r.ok ? r.text() : Promise.reject(new Error(await r.text())); },
   put: (k, v) => api('put/' + k, { method: 'POST', body: v }),
@@ -25,7 +26,7 @@ export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(n
 export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, pets: {} };
 export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } if (set.tune === 'mine') await loadSong(); }
 export const loadSong = async () => { try { const q = JSON.parse(await kv.get('settings/song') || 'null'); if (q?.parts?.length) setOwn(q); } catch { /* then there is no song yet */ } };
-let t; export function keepSettings() { clearTimeout(t); t = setTimeout(() => kv.put('settings/main', JSON.stringify(set)), 250); }
+let t; export function keepSettings() { clearTimeout(t); t = setTimeout(() => { logSettings(set); kv.put('settings/main', JSON.stringify(set)); }, 250); }
 
 // ---------- themes ----------
 // order: chrome, panel, raised, line, text, quiet text, accent, text on accent, stage, checks
@@ -67,7 +68,7 @@ const PLAY = { tick: () => [[walk(), 0, .7]], pick: () => [[walk(), 0, .7]], pla
 export const quietFor = () => performance.now() - last; // how long ago the last sound was
 export const rewind = () => { spot = 0; };
 function note(T, w, m, t, v, dur, low) { // one note. low: a bagpipe's hum
-  const f = 440 * 2 ** ((m + T.up - 69) / 12), p = set.vol / 100 * .2 * v * T.loud, o = ac.createOscillator(), q = ac.createBiquadFilter(), g = ac.createGain(); o.setPeriodicWave(w); o.frequency.value = f; let end;
+  const f = 440 * 2 ** ((m + T.up - 69) / 12), p = set.vol / 100 * .2 * v * T.loud, o = ac.createOscillator(), q = ac.createBiquadFilter(), g = ac.createGain(); g.gain.value = 0; o.setPeriodicWave(w); o.frequency.value = f; let end;
   if (!T.hold) { end = t + T.len; q.frequency.setValueAtTime(f * T.open, t); q.frequency.exponentialRampToValueAtTime(f * 1.8, t + .5); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(p, t + .006); g.gain.exponentialRampToValueAtTime(p * .38, t + .2); g.gain.exponentialRampToValueAtTime(.0001, end); }
   else {
     end = t + dur + T.off; q.frequency.setValueAtTime(f * (T.brass ? 1.6 : T.open), t); if (T.brass) { q.frequency.linearRampToValueAtTime(f * T.open, t + .07); q.frequency.linearRampToValueAtTime(f * 4, t + .25); o.detune.setValueAtTime(-35, t); o.detune.linearRampToValueAtTime(0, t + .05); }
