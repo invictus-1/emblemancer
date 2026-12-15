@@ -215,18 +215,19 @@ fn main() {
     };
     #[cfg(windows)]
     watch(&view);
-    let mut closing: Option<Instant> = None;
     events.run(move |e, _, flow| {
         let _keep = (&window, &ctx);
-        *flow = match closing { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait };
+        *flow = ControlFlow::Wait;
         match e {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } if closing.is_none() => { // let the UI finish saving first
-                let t = Instant::now() + Duration::from_secs(4);
-                closing = Some(t);
-                *flow = if view.evaluate_script("window.flushAndQuit()").is_ok() { ControlFlow::WaitUntil(t) } else { ControlFlow::Exit };
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                // A slow write is not permission to discard the drawing. The page
+                // sends Quit only after saving, or immediately during startup.
+                if view.evaluate_script("window.flushAndQuit ? window.flushAndQuit() : fetch('/api/quit', {method:'POST'})").is_err() {
+                    write_log("   ERROR could not ask the page to finish saving\n");
+                }
             }
             Event::UserEvent(Msg::Quit) => *flow = ControlFlow::Exit,
-            _ => if closing.is_some_and(|t| Instant::now() >= t) { *flow = ControlFlow::Exit },
+            _ => {},
         }
     });
 }

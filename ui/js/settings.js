@@ -5,7 +5,14 @@ export const NATIVE = location.hostname === 'emb.localhost';
 
 // ---------- storage: real files in the Windows app, IndexedDB when opened in a browser ----------
 let db; const idb = () => db ||= new Promise((ok, no) => { const r = indexedDB.open('emblemancer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-const tx = async (m, f) => { const s = (await idb()).transaction('kv', m).objectStore('kv'); return new Promise((ok, no) => { const r = f(s); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
+const tx = async (m, f) => {
+  const transaction = (await idb()).transaction('kv', m);
+  return new Promise((ok, no) => {
+    const r = f(transaction.objectStore('kv'));
+    transaction.oncomplete = () => ok(r.result);
+    transaction.onabort = () => no(transaction.error || new Error('Storage was interrupted.'));
+  });
+};
 const api = async (path, opt) => { const r = await fetch('/api/' + path, opt); if (!r.ok) { const m = await r.text() || r.status; log('ERROR', path.split('/')[0], m); throw new Error(m); } return r; };
 export const kv = NATIVE ? {
   get: async k => { const r = await fetch('/api/kv/' + k); return r.status === 404 ? null : r.ok ? r.text() : Promise.reject(new Error(await r.text())); },
@@ -23,10 +30,23 @@ export async function saveFile(name, blob) { // returns where it went
 export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(name || ''), { method: 'POST' });
 
 // ---------- settings ----------
-export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, pets: {} };
+export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, transitions: true, pets: {} };
 export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } if (set.tune === 'mine') await loadSong(); }
 export const loadSong = async () => { try { const q = JSON.parse(await kv.get('settings/song') || 'null'); if (q?.parts?.length) setOwn(q); } catch { /* then there is no song yet */ } };
-let t; export function keepSettings() { clearTimeout(t); t = setTimeout(() => { logSettings(set); kv.put('settings/main', JSON.stringify(set)); }, 250); }
+let t, writing = Promise.resolve();
+export function keepSettings() {
+  if (!set.sound || !set.vol) silence();
+  clearTimeout(t);
+  t = setTimeout(flushSettings, 250);
+}
+export function flushSettings() {
+  if (!t) return writing;
+  clearTimeout(t); t = null;
+  logSettings(set);
+  const snapshot = JSON.stringify(set);
+  writing = writing.then(() => kv.put('settings/main', snapshot)).catch(e => log('ERROR saving settings', e.message));
+  return writing;
+}
 
 // ---------- themes ----------
 // order: chrome, panel, raised, line, text, quiet text, accent, text on accent, stage, checks
@@ -65,6 +85,16 @@ const TONE = {
 const SCALE = [57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81]; let ac, nap, step = 5, last = 0, waves = {}, ringing = [], spot = 0; // five-note scale: any order sounds good
 const walk = () => { step += [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]; if (step < 1) step = 3; if (step > 10) step = 8; return SCALE[step]; };
 const PLAY = { tick: () => [[walk(), 0, .7]], pick: () => [[walk(), 0, .7]], place: () => [[60, 0, .9], [67, .09, .9]], paint: () => [[walk(), 0, .7], [walk(), .08, .6]], erase: () => [[57, 0, .8], [52, .1, .8]], cut: () => [[76, 0, .6], [69, .05, .7], [57, .1, .9]], snap: () => [[67, 0, .8], [74, .07, .8]], fuse: () => [[57, 0, .7], [64, .05, .7], [69, .1, .7], [76, .15, .8]], pet: () => [[76, 0, .6], [81, .08, .6]], save: () => [[67, 0, .7], [72, .09, .7], [76, .18, .8]] };
+// Stop the current preview too, including notes scheduled for later beats.
+function silence() {
+  if (!ac || !ringing.length) return;
+  const now = ac.currentTime;
+  for (const { g } of ringing) {
+    g.gain.cancelAndHoldAtTime(now);
+    g.gain.linearRampToValueAtTime(0, now + .015);
+  }
+  ringing = [];
+}
 export const quietFor = () => performance.now() - last; // how long ago the last sound was
 export const rewind = () => { spot = 0; };
 function note(T, w, m, t, v, dur, low) { // one note. low: a bagpipe's hum

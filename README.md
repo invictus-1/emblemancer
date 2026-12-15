@@ -39,7 +39,13 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Themes**: 15 of them. Each has its own change-over, a living scene behind the Gallery and three things to play with, which take turns. Press **Play** in the Gallery to hide everything else.
 
+**Theme crests** are at the end of the ready-made emblems in the Gallery and in the Emblems tool. There are 15, from Viper King to Wild Honey. Pick one to make your own. Every shape can be changed.
+
+**Find stars** in Play is an optional treasure hunt. Light all five stars in any order, at your own pace. You can use Tab and Enter. The theme gets a gold star in Theme crests. Choose **Make this crest** to start a new drawing. Press Escape to leave the hunt and again to return to the Gallery. All crests are available even if you skip the hunt.
+
 **Sounds**: every click plays the next bit of a tune on a piano, music box, harp, violin, trumpet or bagpipe. Pick Scotland the Brave, Boss Battle or another tune, or play your own song from a MIDI file.
+
+In Settings, **Show pets only in Play** keeps pets off the Gallery buttons. Switch **Animate theme changes** off to change colors without a transition. **Calm mode** stops movement and sound. Switch it off to bring back your previous choices.
 
 Slow PC? Turn on **Fast mode** in Settings.
 
@@ -54,6 +60,7 @@ Open an [issue](https://github.com/invictus-1/emblemancer/issues) and describe w
 - `ui/` is the whole app in plain JavaScript, with no build step. `node dev/serve.mjs` previews it at `http://localhost:4173`.
 - `src/main.rs` is the Windows shell (WebView2). `cargo build --release` makes `target/release/Emblemancer.exe`.
 - `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js` and `extra.js` the surprises) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror, `ui/js/warp.js` the crazy sliders, and `ui/js/tunes.js` the songs.
+- `ui/js/stars.js` runs the optional star hunt. The editable crests live in `ui/js/presets.js`.
 - `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) `ui/js/pets.js` and `ui/js/toys.js` belong to the themes. `ui/js/flair.js` animates the buttons.
 - To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`, or to `ui/js/versions.js` if it is another version of one. Its sliders and menu picture appear by themselves.
 - `dev/test.js` drives every tool. Copy it to `ui/test.js`, open a new logo in the preview and run `await (await import('/test.js')).default()` in the console.

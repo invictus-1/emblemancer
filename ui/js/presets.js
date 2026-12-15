@@ -25,4 +25,104 @@ export const PRESETS = [
   { name: 'Round Badge', f: () => [m('circle', 500, 500, 860, 860, DK, {}, edge(G1, 20)), m('circle', 500, 500, 530, 530, null, {}, edge(G1, 10)), text('FACTION NAME', 500, 265, .98, PALE, { bend: 150, space: 10 }), text('MOTTO HERE', 500, 790, .72, G1, { bend: -100, space: 8 }), m('star', 500, 500, 360, 345, G1, { points: 5 }, glow(G1, 30, 35))] },
   { name: 'Name Banner', f: () => [m('banner', 500, 500, 920, 330, [G1, G2], { bend: 0, drop: 30 }, { shadow: { on: true, color: '#000000', dist: 14, ang: 90, blur: 14 } }), text('YOUR NAME', 500, 455, 1.05, DK)] },
 ];
+// Theme prizes are real shapes. The same recipes make the previews and the editable art.
+const glint = (x, y, size, color = '#fffbe4') => m('star', x, y, size, size * 1.35, color, { points: 4, depth: 70 });
+const pair = f => [-1, 1].map(d => f(d));
+const ring = (size, color, hole = 95) => m('circle', 500, 500, size, size, color, { hole });
+const wings = (kind, y, color) => pair(d => m(kind, 500 + d * 257, y, 350, 338, color, {}, { mx: d < 0 }));
+const gold = ['#fff2ab', '#d08124'], frost = ['#f6ffff', '#56cafa'], night = '#0e1126';
+export const CRESTS = {
+  venom: { name: 'Viper King', f: () => [
+    m('shield', 500, 504, 655, 795, ['#104428', '#04170c'], { top: 45, horn: 32 }, edge(G1, 20)),
+    m('horns', 500, 368, 764, 402, [LIME, G2], { thick: 58 }),
+    m('eye', 500, 481, 506, 230, [PALE, G1], { slit: 97, tilt: 24 }, glow(G1, 26, 36)),
+    m('drop', 500, 711, 90, 144, [LIME, G1]), glint(500, 234, 82, LIME)
+  ] },
+  slime: { name: 'Bubble Brew', f: () => [
+    m('drop', 500, 492, 620, 795, ['#edff73', '#70c513'], { sharp: 42 }, edge('#415e1c', 18)),
+    ...pair(d => m('circle', 500 + d * 108, 550, 65, 104, '#163510')),
+    m('moon', 500, 660, 128, 141, '#163510', { phase: 22 }, { r: 90 }),
+    ...pair(d => ringBubble(500 + d * 312, d < 0 ? 307 : 218, d < 0 ? 102 : 146)),
+    glint(410, 368, 76), glint(831, 392, 56, LIME)
+  ] },
+  terminal: { name: 'Circuit Owl', f: () => [
+    m('polygon', 500, 502, 680, 800, '#021611', { sides: 6 }, edge('#00ed83', 20)),
+    ...wings('wingMetal', 420, ['#73ffce', '#0aab63']),
+    ...pair(d => m('eye', 500 + d * 122, 478, 211, 132, '#31ff63', { slit: 0 }, { r: -d * 16, ...edge('#021611', 10) })),
+    m('diamond', 500, 603, 100, 145, '#b2ffcc'), ...pair(d => glint(500 + d * 38, 244, 40, '#31ff63'))
+  ] },
+  forest: { name: 'Moon Stag', f: () => [
+    ring(812, ['#5be5b7', '#145741'], 95), m('circle', 500, 329, 282, 282, ['#feffdf', '#77dfbc'], {}, glow('#6df2b0', 54, 38)),
+    m('hornsAntler', 500, 421, 837, 476, ['#c2ffce', '#2eaf82'], {}, edge('#052c27', 14)),
+    m('leaf', 500, 663, 223, 344, ['#6df2b0', '#277857'], { bend: 0 }), ...pair(d => glint(500 + d * 176, 651, 68))
+  ] },
+  necro: { name: 'Soul Keeper', f: () => [
+    m('sun', 500, 500, 866, 866, ['#bc81ff', '#5d2b9b'], { rays: 18, len: 32, gap: 0 }),
+    m('circle', 500, 500, 578, 578, '#1b0d34', {}, edge('#d5baf7', 12)),
+    m('skullJaw', 500, 543, 362, 410, ['#f2eeff', '#bb86f4']),
+    m('crownDark', 500, 267, 418, 216, ['#d2ff97', '#27de71'], {}, edge('#261341', 15)),
+    ...pair(d => glint(500 + d * 231, 492, 57, '#5dff7f'))
+  ] },
+  ember: { name: 'Drake Heart', f: () => [
+    ...wings('wingBat', 398, ['#ff9430', '#922113']),
+    m('diamond', 500, 508, 530, 815, ['#5b1714', '#1d0a10'], {}, edge('#ff9631', 16)),
+    m('flame', 500, 497, 313, 433, ['#fff2a1', '#ff4c14'], {}, glow('#ff6c17', 44, 55)), glint(500, 787, 55)
+  ] },
+  blood: { name: 'Eclipse Court', f: () => [
+    m('circle', 500, 500, 698, 698, ['#f83451', '#62092d'], {}, glow('#ff3751', 60, 38)),
+    m('circle', 500, 434, 558, 549, '#200a20'),
+    m('laurelThorn', 500, 530, 872, 814, ['#ffb1a4', '#b31d46']),
+    m('crownDark', 500, 405, 362, 254, ['#fff0da', '#ff4559']), m('gemDrop', 500, 648, 133, 193, '#ff9c9d')
+  ] },
+  ocean: { name: 'Pearl Tide', f: () => [
+    ring(822, ['#c3fff5', '#167ade']), m('vortex', 500, 500, 727, 727, ['#60ffd5', '#117ac9'], { blades: 3, twist: 187, thick: 76 }),
+    m('circle', 500, 500, 262, 262, ['#fffce5', '#96c9ff'], {}, { ...edge('#062444', 16), ...glow('#49ece4', 55, 48) }),
+    glint(463, 451, 68), ...pair(d => glint(500 + d * 350, 500, 74))
+  ] },
+  storm: { name: 'Sky Breaker', f: () => [
+    ring(680, ['#fff3a8', '#bc6820'], 93), ...wings('wing', 445, frost),
+    m('bolt', 500, 506, 356, 839, ['#fffac4', '#ffb008'], {}, edge('#191534', 23)),
+    ...pair(d => glint(500 + d * 216, 657, 67, '#ffe14a'))
+  ] },
+  clock: { name: 'Midnight Bell', f: () => [
+    m('gear', 500, 500, 869, 869, gold, { teeth: 16, depth: 16, hole: 70 }),
+    m('circle', 500, 500, 557, 557, ['#344453', '#141127'], {}, edge('#ffcf79', 14)),
+    ...[0, 90, 180, 270].map(a => m('diamond', 500 + 224 * Math.sin(a * Math.PI / 180), 500 - 224 * Math.cos(a * Math.PI / 180), 28, 62, '#ffd78e', {}, { r: a })),
+    m('diamond', 447, 458, 44, 164, gold, {}, { r: -51 }), m('diamond', 568, 432, 34, 221, gold, {}, { r: 45 }),
+    m('circle', 500, 500, 61, 61, '#4ae6da', {}, edge('#fff6c6', 10))
+  ] },
+  ice: { name: 'Glacier Star', f: () => [
+    m('polygon', 500, 500, 721, 828, ['#1d6289', '#121b48'], {}, edge('#78e6ff', 14)),
+    m('snow', 500, 500, 864, 864, frost, { arms: 6, thick: 6, twigs: 3 }),
+    m('circle', 500, 500, 306, 306, '#113263', {}, edge('#d0fdff', 14)),
+    m('gemRound', 500, 500, 237, 237, ['#eeffff', '#50c6ff'])
+  ] },
+  arcade: { name: 'Extra Life', f: () => [
+    m('square', 500, 500, 594, 594, ['#390f64', '#100732'], { round: 14 }, { r: 45, ...edge('#53f7fc', 23) }),
+    m('gemHeart', 500, 508, 478, 416, ['#ffcaf1', '#ff21a6'], {}, glow('#ff41d4', 33, 52)),
+    ...pair(d => glint(500 + d * 341, 500, 82, '#ffe14a')), glint(500, 216, 66, '#fff284')
+  ] },
+  space: { name: 'Nova Drift', f: () => [
+    ring(756, ['#eddcff', '#5d4fb1']), m('circle', 500, 500, 533, 533, ['#ffc0e5', '#6640cb']),
+    m('circle', 500, 500, 922, 216, frost, { hole: 89 }, { r: -24 }),
+    m('circle', 500, 500, 257, 257, night, {}, { ...edge('#f1caff', 12), ...glow('#ab74fd') }),
+    glint(500, 500, 144), glint(314, 219, 85), glint(724, 753, 60)
+  ] },
+  tomb: { name: 'Sun Oracle', f: () => [
+    m('triangle', 500, 485, 821, 702, ['#544530', '#141425'], {}, edge('#efbc50', 18)),
+    m('sun', 500, 394, 432, 432, gold, { rays: 20, len: 28 }),
+    ...wings('wing', 538, ['#fbd27b', '#b1762d']),
+    m('eye', 500, 527, 436, 230, '#4affe0', { slit: 0 }, edge('#1e1b27', 18)),
+    m('diamond', 500, 735, 94, 130, '#52f7bd')
+  ] },
+  meadow: { name: 'Wild Honey', f: () => [
+    m('flower', 500, 496, 815, 815, ['#fff1ab', '#ff8e62'], { petals: 10, width: 104 }),
+    m('flower', 500, 496, 626, 626, ['#fff9ea', '#ff83ae'], { petals: 10 }, { r: 18 }),
+    m('circle', 500, 496, 289, 289, '#23574b', {}, edge('#ffcb53', 20)),
+    m('heart', 500, 510, 171, 157, gold), ...pair(d => glint(500 + d * 355, 225, 80, '#79fdb7'))
+  ] }
+};
+function ringBubble(x, y, size) {
+  return m('circle', x, y, size, size, ['#edff92', '#81be1c'], { hole: 78 });
+}
 export function build(f) { const g = newId(); return f().map(o => ({ ...o, g, gr: 0 })); }

@@ -26,16 +26,22 @@ function startWorker() { // if it ever stops, it starts again on two new canvase
 }
 export function initWorld() {
   startWorker();
+  new MutationObserver(wake).observe(document.getElementById('stars'), { attributes: true, attributeFilter: ['hidden'] });
   let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(world, 200); }); document.addEventListener('visibilitychange', wake);
   home.addEventListener('click', e => { if (set.world && set.motion && !e.target.closest('button, .card, input, a')) { const b = home.getBoundingClientRect(); w?.postMessage({ poke: [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height] }); sound('tick'); } });
 }
 export function world() { // call when the Gallery opens or closes, and after a settings change
   const on = isHome() && set.world; if (!on) { document.body.classList.remove('alive', 'play'); w?.postMessage({ hide: 1 }); clear(); return; }
-  const h = min(innerHeight, set.fast ? 480 : 800), t = THEMES[set.theme]; w?.postMessage({ show: { theme: set.theme, C: { ink: t[5], acc: t[7] }, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h), live: set.motion, fast: set.fast } }); if (theme !== set.theme || !pets.length || !set.motion) adopt(); wake();
+  const h = min(innerHeight, set.fast ? 480 : 800), t = THEMES[set.theme]; w?.postMessage({ show: { theme: set.theme, C: { ink: t[5], acc: t[7] }, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h), live: set.motion, fast: set.fast } }); if (theme !== set.theme || !pets.length || !set.motion || (set.playPetsOnly && !document.body.classList.contains('play'))) adopt();
+  else for (const p of pets) {
+    const D = set.fast ? 1 : min(1.5, devicePixelRatio);
+    if (p.D !== D) { p.D = D; p.x.canvas.width = p.x.canvas.height = R * 2 * D; }
+  }
+  wake();
 }
 function swap() { const f = job?.f; job = null; f?.(); }
 export function changeTheme(k, f) { // f puts the new theme in place, hidden behind the curtain
-  swap(); if (!w || !set.motion) return f(); const b = document.getElementById('wipe'), h = min(innerHeight, set.fast ? 360 : 600); job = { id: ++id, f }; b.hidden = false; w.postMessage({ change: { id, theme: k, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h) } }); const n = id; setTimeout(() => { if (job?.id === n) { log('theme change took too long, so its animation was cut short'); swap(); } }, 1800); setTimeout(() => { if (id === n) b.hidden = true; }, 4500);
+  swap(); if (!w || !set.motion || !set.transitions) return f(); const b = document.getElementById('wipe'), h = min(innerHeight, set.fast ? 360 : 600); job = { id: ++id, f }; b.hidden = false; w.postMessage({ change: { id, theme: k, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h) } }); const n = id; setTimeout(() => { if (job?.id === n) { log('theme change took too long, so its animation was cut short'); swap(); } }, 1800); setTimeout(() => { if (id === n) b.hidden = true; }, 4500);
 }
 
 // ---------- pets ----------
@@ -76,8 +82,8 @@ export const petList = PETS;
 const R = 110, HIT = 35; let pets = [], theme = '', at = -1, loop = 0, lastT = 0;
 const clear = () => { pets.forEach(p => p.el.remove()); pets = []; theme = ''; };
 function adopt(next) { // only one is there at a time. After a while it leaves and the next one comes
-  const n = PETS[set.theme].length; at = next && theme === set.theme ? (at + 1) % n : floor(random() * n); clear(); if (!set.motion) return; theme = set.theme; const [name, way, draw, does, hat] = PETS[theme][at];
-  const D = set.fast ? 1 : min(1.5, devicePixelRatio), c = document.createElement('canvas'), el = document.createElement('button'); c.width = c.height = R * 2 * D; el.className = 'pet'; el.tabIndex = -1; el.title = `${name}. Click to ${does || (way === 'snake' ? 'surprise it' : 'pet it')}!`; el.setAttribute('aria-label', el.title); el.append(c); home.append(el);
+  const n = PETS[set.theme].length; at = next && theme === set.theme ? (at + 1) % n : floor(random() * n); clear(); if (!set.motion || (set.playPetsOnly && !document.body.classList.contains('play'))) return; theme = set.theme; const [name, way, draw, does, hat] = PETS[theme][at];
+  const D = set.fast ? 1 : min(1.5, devicePixelRatio), c = document.createElement('canvas'), el = document.createElement('button'); c.width = c.height = R * 2 * D; el.className = 'pet'; el.tabIndex = document.body.classList.contains('play') ? 0 : -1; el.title = `${name}. Click to ${does || (way === 'snake' ? 'surprise it' : 'pet it')}!`; el.setAttribute('aria-label', el.title); el.append(c); home.append(el);
   const p = { name, way, draw, hat, first: at === 0, el, x: c.getContext('2d'), D, X: random() < .5 ? -60 : innerWidth + 60, Y: 120 + random() * 200 + home.scrollTop, k: 1, a: 0, t: random() * 50, wait: 0, glad: 0, hearts: [], go: null, fell: 0, life: 45 + random() * 25, size: way === 'sit' ? 0 : 1, bye: false }; if (way === 'sit') [p.X, p.Y] = spot(p); el.addEventListener('click', e => { e.stopPropagation(); if (!p.bye) love(p); }); pets = [p];
 }
 export function nextPet() { if (pets[0]) pets[0].bye = true; wake(); }
@@ -108,10 +114,11 @@ function paint(p) {
   }, al); p.el.style.transform = `translate(${p.X - HIT}px, ${p.Y - HIT}px)`;
 }
 const heartC = () => set.theme === 'meadow' ? '#ff4f8a' : THEMES[set.theme][7];
+const hunting = () => !document.getElementById('stars').hidden;
 function tick(now) {
-  loop = 0; if (!pets.length || !isHome() || document.hidden || !set.motion) return; loop = requestAnimationFrame(tick); const busy = pets.some(p => p.go || p.fell || p.glad || p.hearts.length || p.size < 1 || p.bye), gap = (busy ? 15 : 60) * (set.fast ? 2 : 1); if (now - lastT < gap) return; const dt = min(.1, (now - lastT) / 1000); lastT = now; // sitting still costs almost nothing
+  loop = 0; if (!pets.length || !isHome() || document.hidden || !set.motion || hunting()) return; loop = requestAnimationFrame(tick); const busy = pets.some(p => p.go || p.fell || p.glad || p.hearts.length || p.size < 1 || p.bye), gap = (busy ? 15 : 60) * (set.fast ? 2 : 1); if (now - lastT < gap) return; const dt = min(.1, (now - lastT) / 1000); lastT = now; // sitting still costs almost nothing
   const H = home.clientHeight, y = home.scrollTop; for (const p of pets) { for (const h of p.hearts) h.a += dt / 1.5; if (!p.go && !p.fell && (p.Y < y - 60 || p.Y > y + H + 60)) p.wait = 0; step(p, dt); paint(p); }
 }
 function wake() { if (!loop && !document.hidden) { lastT = performance.now(); loop = requestAnimationFrame(tick); } }
-export function play(on) { if (on === document.body.classList.contains('play')) return; document.body.classList.toggle('play', on); home.scrollTop = 0; tally(); for (const p of pets) if (!p.fell) { p.go = null; p.wait = random() * .8; p.moved = true; } wake(); }
+export function play(on) { if (on === document.body.classList.contains('play')) return; document.body.classList.toggle('play', on); home.scrollTop = 0; if (set.playPetsOnly) adopt(); tally(); for (const p of pets) p.el.tabIndex = on ? 0 : -1; for (const p of pets) if (!p.fell) { p.go = null; p.wait = random() * .8; p.moved = true; } wake(); }
 export const petsNow = () => pets; // for dev/test.js

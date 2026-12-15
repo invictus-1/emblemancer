@@ -10,9 +10,9 @@ import { TYPES } from './types.js';
 import * as Mir from './mirror.js';
 import { set, sound, quietFor, rewind, loadSong, NOTES, keepSettings, THEMES, applyTheme, kv, NATIVE } from './settings.js';
 import { setTool, fitPage, zoomBy, zoomTo, readTheme, busy, viewCentre, resizeStage } from './stage.js';
-import { PRESETS, build } from './presets.js';
+import { PRESETS, CRESTS, build } from './presets.js';
 import { animate, burst } from './flair.js';
-import { changeTheme } from './pets.js';
+import { changeTheme, world } from './pets.js';
 import { readLog, showLog, log } from './log.js';
 import { TUNES, ownSong, setOwn, readMidi } from './tunes.js';
 import { WARPS, warped, goWild } from './warp.js';
@@ -275,19 +275,53 @@ async function stuffPop(el) {
   const my = mine.map(q => { const r = h('button', { onclick: () => { closePop(); Object.assign(S.doc.imgs, q.imgs); place(M.copies(q.objs)); } }, thumb(q.objs, 108, 6), q.name), x = h('button', { class: 'plain bad', style: 'min-height:26px;flex-direction:row', onclick: async () => { await kv.put('old/' + q.id, JSON.stringify(q)); await kv.del('stamp/' + q.id); closePop(); stuffPop(el); } }, 'Remove'); return h('div', { class: 'grid' }, r, x); });
   openAt(el, [h('h3', 0, 'My pieces'), h('button', { class: 'main', disabled: !S.sel.length, onclick: async () => { const o = M.clone(selected()), id = 's' + Date.now().toString(36), k = 1000 / Math.min(S.doc.w, S.doc.h), imgs = {}; M.imgsIn(o).forEach(q => { imgs[q] = S.doc.imgs[q]; }); M.transform(M.snapshot(o), { s: k }); await kv.put('stamp/' + id, JSON.stringify({ id, t: Date.now(), name: M.nameOf(o[0]), objs: o, imgs })); sound('save'); closePop(); stuffPop(el); toast('Saved. You can use this piece in any project.'); } }, icon('save'), S.sel.length ? 'Save the selected shapes here' : 'Select shapes first to save them here'), h('div', { class: 'tiles lg', style: 'margin-top:10px' }, my), h('h3', 0, 'Ready-made emblems'), presetTiles(f => { closePop(); place(build(f)); })], Math.min(600, innerWidth - 420));
 }
-const SHOTS = {}; export const presetTiles = f => h('div', { class: 'tiles lg' }, PRESETS.map(p => h('button', { onclick: () => f(p.f, p.name) }, SHOTS[p.name] ||= thumb(p.f().map(o => ({ ...o, parts: { ...o.parts, on: false } })), 108, 6), p.name)));
+// Cache the rendering, never the DOM node. Reusing a canvas moved it out of
+// the Gallery when the editor's Emblems menu opened.
+const shots = new Map();
+function preview(p, size, pad) {
+  const key = [p.name, size, Math.min(2, devicePixelRatio)].join('/');
+  if (!shots.has(key)) {
+    const objs = p.f();
+    for (const o of objs) o.parts.on = false;
+    shots.set(key, thumb(objs, size, pad));
+  }
+  const source = shots.get(key), copy = source.cloneNode();
+  copy.getContext('2d').drawImage(source, 0, 0);
+  copy.setAttribute('aria-hidden', 'true');
+  return copy;
+}
+export const crestPic = (theme, size) => preview(CRESTS[theme], size, Math.max(2, size * .06));
+export function crestBook(f) {
+  const tiles = Object.entries(CRESTS).map(([key, p]) => {
+    const t = THEMES[key], found = set.stars?.[key];
+    return h('button', { style: `--tint:${t[7]}`, onclick: () => { closePop(); f(p.f, p.name); } },
+      crestPic(key, 104), h('strong', 0, p.name), h('small', 0, t[0]), found && h('span', { title: 'Stars found in Play', 'aria-label': 'Stars found in Play' }, '★'));
+  });
+  openMid([h('h2', 0, 'Theme crests'), h('p', { class: 'quiet' }, 'Choose a crest to edit. You can change every shape.'),
+    h('div', { class: 'crests' }, tiles)]);
+}
+export const presetTiles = f => h('div', { class: 'tiles lg' },
+  PRESETS.map(p => h('button', { onclick: () => f(p.f, p.name) }, preview(p, 108, 6), p.name)),
+  h('button', { class: 'crest-book', onclick: () => crestBook(f) }, crestPic(set.theme, 108), 'Theme crests'));
+
 export function settingsPop() {
   const re = () => { applyTheme(); readTheme(); keepSettings(); document.dispatchEvent(new Event('theme')); if (S.doc) refresh(); };
-  const tb = Object.entries(THEMES).map(([k, t]) => h('button', { style: `background:${t[2]};color:${t[5]};border-color:${set.theme === k ? t[7] : t[4]}`, 'aria-pressed': String(set.theme === k), onclick: () => { sound('place'); if (set.theme !== k && !set.motion) toast('Movement is switched off, so the theme changed without its animation.'); if (set.theme !== k) changeTheme(k, () => { const open = !pop.hidden && pop.querySelector('.themes'), y = pop.scrollTop; set.theme = k; re(); if (open) { settingsPop(); pop.scrollTop = y; } }); } }, h('i', { style: `background:${t[7]}` }), t[0] + (set.theme === k ? ' ✓' : '')));
-  const move = v => { set.motion = v; re(); settingsPop(); };
-  openMid([h('h2', 0, 'Settings'), ...(set.motion ? [] : [h('div', { class: 'between notice' }, h('span', 0, 'Movement is switched off. Scenes, pets, particles and theme changes stand still.'), btn('Turn movement on', 'play', () => move(true), 'main'))]), h('h3', 0, 'Theme'), h('div', { class: 'themes' }, tb), h('div', { class: 'grid g2', style: 'margin-top:18px;gap:6px 30px;align-items:center' }, toggle('Movement: scenes, pets, particles, theme changes', set.motion, move), toggle('Living Gallery: scenes and pets', set.world, v => { set.world = v; re(); }), toggle('Bigger words and buttons', set.big, v => { set.big = v; re(); }), toggle('Fast mode (for slow PCs)', set.fast, v => { set.fast = v; keepSettings(); resizeStage(); }), toggle('Outlines grow with the shape', set.scaleLines, v => { set.scaleLines = v; keepSettings(); }), toggle('Calm mode: no movement, no sound', !set.motion && !set.sound, v => { set.sound = !v; move(!v); })), h('h3', { style: 'margin-top:18px' }, 'Sound'), soundBox(), updateBox(), logBox()]);
+  const tb = Object.entries(THEMES).map(([k, t]) => h('button', { style: `background:${t[2]};color:${t[5]};border-color:${set.theme === k ? t[7] : t[4]}`, 'aria-pressed': String(set.theme === k), onclick: () => { sound('place'); if (set.theme !== k && !set.motion) toast('Movement is switched off, so the theme changed without its animation.'); if (set.theme !== k) changeTheme(k, () => { const open = !pop.hidden && pop.querySelector('.themes'), y = pop.scrollTop; set.theme = k; re(); if (open) { settingsPop(); pop.scrollTop = y; } }); } }, crestPic(k, 34), t[0] + (set.theme === k ? ' ✓' : '')));
+  const move = v => {
+    if (v) set.beforeCalm = null;
+    set.motion = v; re(); settingsPop();
+  };
+  openMid([h('h2', 0, 'Settings'), ...(set.motion ? [] : [h('div', { class: 'between notice' }, h('span', 0, 'Movement is switched off. Scenes, pets, particles and theme changes stand still.'), btn('Turn movement on', 'play', () => move(true), 'main'))]), h('h3', 0, 'Theme'), h('div', { class: 'themes' }, tb), h('div', { class: 'grid g2', style: 'margin-top:18px;gap:6px 30px;align-items:center' }, toggle('Movement: scenes, pets, particles, theme changes', set.motion, move), toggle('Living Gallery: scenes and pets', set.world, v => { set.world = v; re(); }), toggle('Bigger words and buttons', set.big, v => { set.big = v; re(); }), toggle('Fast mode (for slow PCs)', set.fast, v => { set.fast = v; keepSettings(); resizeStage(); world(); }), toggle('Outlines grow with the shape', set.scaleLines, v => { set.scaleLines = v; keepSettings(); }), toggle('Calm mode: no movement, no sound', !set.motion && !set.sound, v => {
+      if (v) { set.beforeCalm = { motion: set.motion, sound: set.sound }; set.sound = false; move(false); }
+      else { const previous = set.beforeCalm; set.beforeCalm = null; set.sound = previous?.sound ?? true; move(previous?.motion ?? true); }
+    }), toggle('Animate theme changes', set.transitions, v => { set.transitions = v; keepSettings(); }), toggle('Show pets only in Play', !!set.playPetsOnly, v => { set.playPetsOnly = v; keepSettings(); world(); })), h('h3', { style: 'margin-top:18px' }, 'Sound'), soundBox(), updateBox(), logBox()]);
 }
 function soundBox() { // instrument, tune, and a song of his own
   const box = h('div', { class: 'grid', style: 'gap:10px' }), hear = () => { rewind(); sound('place', set.tune === 'free' ? 1 : 8); };
   const pickSong = () => { const i = h('input', { type: 'file', accept: '.mid,.midi,.kar' }); i.addEventListener('change', async () => { const f = i.files[0]; if (!f) return; try { const s = { name: f.name.replace(/\.[^.]+$/, '').slice(0, 40), parts: readMidi(await f.arrayBuffer()), part: 0 }; setOwn(s); await kv.put('settings/song', JSON.stringify(s)); set.tune = 'mine'; keepSettings(); draw(); hear(); toast('Your song is ready. Click anything to play it.'); } catch (e) { toast(e.message); } }); i.click(); };
   const draw = () => {
     const s = ownSong(), pick = (list, key, f) => h('div', { class: 'grid g3' }, Object.entries(list).map(([k, n]) => h('button', { class: set[key] === k ? 'on' : '', 'aria-pressed': String(set[key] === k), onclick: () => f(k) }, n)));
-    box.replaceChildren(h('div', { class: 'grid g2', style: 'gap:6px 30px;align-items:center' }, toggle('Sounds', set.sound, v => { const calm = !set.motion && !set.sound; set.sound = v; keepSettings(); sound('place'); if (calm) settingsPop(); }), slider('Sound volume', set.vol, { min: 0, max: 100, unit: '%' }, v => { set.vol = v; keepSettings(); }, () => sound('place'))),
+    box.replaceChildren(h('div', { class: 'grid g2', style: 'gap:6px 30px;align-items:center' }, toggle('Sounds', set.sound, v => { set.beforeCalm = null; set.sound = v; keepSettings(); sound('place'); if (!set.motion) { const y = pop.scrollTop; settingsPop(); pop.scrollTop = y; } }), slider('Sound volume', set.vol, { min: 0, max: 100, unit: '%' }, v => { set.vol = v; keepSettings(); }, () => sound('place'))),
       h('span', { class: 'quiet' }, 'Instrument'), pick(NOTES, 'notes', k => { set.notes = k; keepSettings(); draw(); hear(); }),
       h('span', { class: 'quiet' }, 'Tune. Every click on a button plays the next bit of it.'), pick(TUNES, 'tune', async k => { if (k === 'mine') { if (!ownSong()) await loadSong(); if (!ownSong()) return pickSong(); } set.tune = k; keepSettings(); draw(); hear(); }),
       ...(set.tune === 'mine' && s ? [h('div', { class: 'row' }, h('span', { style: 'flex:2' }, s.name), btn('Pick another song', 'open', pickSong), s.parts.length > 1 && btn(`Try another part (${s.part % s.parts.length + 1} of ${s.parts.length})`, null, () => { s.part = (s.part + 1) % s.parts.length; kv.put('settings/song', JSON.stringify(s)); draw(); hear(); }))] : [h('span', { class: 'quiet' }, 'My song plays any song you have as a MIDI file (.mid). The file stays on this PC.')]));

@@ -5,10 +5,11 @@ import * as G from './geom.js';
 import { loadFont, FONTS } from './shapes.js';
 import { drawPage, toSVG, inkBox, STILL, pictureLoaded, bake } from './render.js';
 import { log, logStart, flushLog, tellDoing } from './log.js';
-import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings } from './settings.js';
+import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings, flushSettings } from './settings.js';
 import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw, calm } from './stage.js';
 import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror, warmTiles } from './panels.js';
 import { build } from './presets.js';
+import { initStars, endHunt } from './stars.js';
 import { initWorld, world, play, nextPet } from './pets.js';
 import { choose, readPicture, pictureShape } from './import.js';
 
@@ -29,9 +30,9 @@ function picture(b, size, { type, quality, back, max }) { // b: the part of the 
 }
 const pageBox = () => ({ x: 0, y: 0, w: S.doc.w, h: S.doc.h }), asURL = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 export function save() {
-  clearTimeout(timer); if (!unsaved || !S.doc) return saving; unsaved = false; const d = S.doc; d.t = Date.now();
+  clearTimeout(timer); if (!unsaved || !S.doc) return saving; const d = S.doc; d.t = Date.now();
   const used = M.imgsIn(d.objs), body = `{"objs":${M.packed()},${JSON.stringify({ ...d, objs: undefined, imgs: Object.fromEntries(Object.entries(d.imgs).filter(([k]) => used.has(k))) }).slice(1)}`;
-  cards[d.id] = { pic: '', ...cards[d.id], id: d.id, name: d.name, t: d.t, w: d.w, h: d.h }; extra();
+  unsaved = false; cards[d.id] = { pic: '', ...cards[d.id], id: d.id, name: d.name, t: d.t, w: d.w, h: d.h }; extra();
   saving = saving.then(async () => { await kv.put('doc/' + d.id, body); await putCard(d.id); failed = false; if (!unsaved && S.doc === d) label('Saved'); }).catch(e => { unsaved = true; label('Not saved'); if (!failed) toast('Saving did not work, so it will keep trying: ' + e.message); failed = true; clearTimeout(timer); timer = setTimeout(save, 2000); });
   return saving;
 }
@@ -47,13 +48,32 @@ function extra() {
 }
 const pause = ms => new Promise(r => setTimeout(r, ms)), settled = ms => Promise.race([extras, pause(ms)]);
 async function saveAll() { document.activeElement?.blur?.(); for (let i = 0; i < 4 && (unsaved || !i); i++) { if (i) await pause(250); await save(); } return !unsaved; } // also keeps words that are still being typed
-window.saveNow = async () => { if (!await saveAll()) throw new Error('Your art could not be saved yet, so the app did not restart.'); await settled(2000); };
-window.flushAndQuit = async () => { try { await saveAll(); await settled(1500); log('closed'); await flushLog(); } finally { fetch('/api/quit', { method: 'POST' }); } };
+async function finishSaving() {
+  if (busy() || !await saveAll()) return false;
+  await Promise.all([settled(2000), flushSettings()]);
+  return !busy() && await saveAll();
+}
+window.saveNow = async () => { if (!await finishSaving()) throw new Error('Your art could not be saved yet, so the app did not restart.'); };
+let closing = false;
+window.flushAndQuit = async () => {
+  if (closing) return;
+  if (busy()) return toast('Finish dragging first, then close the app.');
+  closing = true;
+  document.body.inert = true;
+  try {
+    if (!await finishSaving()) return toast('Your art is not saved yet. The app will stay open and keep trying.');
+    log('closed'); await flushLog();
+    if (!await saveAll()) return toast('Your art changed. Please close again when it says Saved.');
+    const response = await fetch('/api/quit', { method: 'POST' });
+    if (!response.ok) throw new Error('Please try closing again.');
+  } catch (e) { log('ERROR closing', e.message); toast('Could not finish closing. Your art is still open.'); }
+  finally { document.body.inert = false; closing = false; }
+};
 addEventListener('pagehide', () => save()); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 // ---------- documents ----------
 const fresh = (w, ht, name) => ({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, w, h: ht, bg: '#0b0f0c', objs: [], imgs: {}, t: Date.now() });
-function show(d) { closePop(); calm(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); world(); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
+function show(d) { endHunt(); closePop(); calm(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); world(); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
 function create(w, ht, name, f) { const d = fresh(w, ht, name); show(d); if (f) { const o = build(f); S.doc.objs.push(...o); commit(); refresh(); fitPage(); } else emit('changed'); sound('place'); }
 async function open(id) { const t = await kv.get('doc/' + id); if (!t) return toast('That art could not be found.'); show(JSON.parse(t)); label('Saved'); }
 async function goHome() { if (busy()) return; if (!await saveAll()) return toast('Your art is not saved yet, so it stays open. Try again in a moment.'); await settled(1500); if (busy() || unsaved) return; sessionStorage.removeItem('open'); document.body.classList.add('home'); closePop(); redraw(); gallery(); world(); }
@@ -64,16 +84,19 @@ const when = t => { const d = new Date(t), n = new Date(), days = Math.round((ne
 async function gallery() {
   const all = (await kv.list('meta').catch(e => { toast('The gallery could not be read: ' + e.message); return []; })).sort((a, b) => b.t - a.t), list = all.filter(m => !!m.gone === bin), gone = all.filter(m => m.gone).length; for (const m of all) cards[m.id] = m; if (!gone && bin) { bin = false; return gallery(); }
   const put = m => kv.put('meta/' + m.id, JSON.stringify(m)).then(gallery);
-  const card = m => h('div', { class: 'card', tabindex: '0', role: 'button', 'aria-label': 'Open ' + m.name, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget && !bin) open(m.id); }, onclick: e => { if (!e.target.closest('button') && !bin) open(m.id); } }, h('img', { src: m.pic, alt: '' }), h('div', { class: 't' }, m.name), h('div', { class: 'd' }, when(m.t)), h('div', { class: 'b' }, bin
+  const card = m => h('div', { class: 'card', tabindex: '0', role: 'button', 'aria-label': 'Open ' + m.name, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget && !bin) open(m.id); }, onclick: e => { if (!e.target.closest('button') && !bin) open(m.id); } }, h('img', { src: m.pic, alt: '', loading: 'lazy', decoding: 'async' }), h('div', { class: 't' }, m.name), h('div', { class: 'd' }, when(m.t)), h('div', { class: 'b' }, bin
     ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { delete cards[m.id]; kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
     : [btn('Export', null, async () => { await open(m.id); exportPop(); }), btn('Copy', null, async () => { const d = JSON.parse(await kv.get('doc/' + m.id)); d.id = fresh(1, 1, '').id; d.name = m.name + ' copy'; d.t = Date.now(); delete d.live; await kv.put('doc/' + d.id, JSON.stringify(d)); put({ ...m, id: d.id, name: d.name, t: d.t }); }), btn('Delete', null, () => { m.gone = Date.now(); put(m); toast('Moved to Deleted art. You can put it back.'); }, 'bad')]));
   const nb = (n, w, t, cls) => h('button', { class: cls || '', onclick: () => create(w, t, 'New ' + n.toLowerCase()) }, n, h('small', 0, `${w} × ${t}`));
-  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Settings and themes', 'gear', settingsPop)),
+  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; set.beforeCalm = null; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Settings and themes', 'gear', settingsPop)),
     ...(bin ? [] : [h('h2', { style: 'margin-top:0' }, 'Make something new'), h('div', { class: 'new' }, nb('Logo', 1000, 1000, 'main'), nb('Icon', 512, 512), nb('Wallpaper', 1920, 1080), nb('Thumbnail', 1280, 720), h('button', { onclick: pickFile }, 'Open a file', h('small', 0, 'SVG, PNG or JPG')))]),
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
-document.addEventListener('theme', () => { setTimeout(warmTiles, 1500); if (document.body.classList.contains('home')) { gallery(); world(); } });
-$('#unplay').addEventListener('click', () => play(false)); $('#nextpet').addEventListener('click', () => { sound('tick'); nextPet(); }); document.addEventListener('crown', () => toast('10 times! The pets of this theme wear crowns now.'));
+let warming;
+document.addEventListener('theme', () => { clearTimeout(warming); warming = setTimeout(warmTiles, 1500); if (document.body.classList.contains('home')) { gallery(); world(); } });
+const leavePlay = () => { endHunt(); play(false); };
+initStars((f, name) => { leavePlay(); create(1000, 1000, name, f); });
+$('#unplay').addEventListener('click', leavePlay); $('#nextpet').addEventListener('click', () => { sound('tick'); nextPet(); }); document.addEventListener('crown', () => toast('10 times! The pets of this theme wear crowns now.'));
 
 // ---------- export ----------
 const clean = n => n.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 80) || 'Art';
@@ -141,10 +164,11 @@ addEventListener('paste', e => { if (document.body.classList.contains('home') ||
 // ---------- keyboard ----------
 const KEYS = { v: 'select', n: 'nodes', s: 'shape', l: 'line', e: 'eraser', x: 'cut', t: 'text', p: 'paint', c: 'connect', u: 'pull' };
 addEventListener('keydown', e => {
+  if (closing) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range', k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl && /^[sopfrg+=-]$/.test(k)) e.preventDefault(); if (k === 'f5' || k === 'f3' || k === 'f7') e.preventDefault(); if (document.body.classList.contains('home')) { if (k === 'escape') { if ($('#pop').hidden) play(false); else closePop(); } return; }
+  if (ctrl && /^[sopfrg+=-]$/.test(k)) e.preventDefault(); if (k === 'f5' || k === 'f3' || k === 'f7') e.preventDefault(); if (document.body.classList.contains('home')) { if (k === 'escape') { if (!$('#pop').hidden) closePop(); else if (!$('#stars').hidden) { endHunt(); $('#hunt').focus(); } else leavePlay(); } return; }
   if (k === 'escape') { if (busy()) return; if (!$('#pop').hidden) return closePop(); document.activeElement?.blur(); if (S.tool !== 'select') setTool('select'); else M.select([]); return; } if (typing || busy() || !$('#pop').hidden) return;
-  if (ctrl) { const f = { z: e.shiftKey ? M.redo : M.undo, y: M.redo, c: M.copySel, x: () => { M.copySel(); M.remove(); }, d: M.duplicate, a: () => M.select(S.doc.objs.filter(o => !o.lock && !o.hide).map(o => o.id)), g: e.shiftKey ? M.ungroup : M.group, e: exportPop, s: () => { save(); toast('Saved. (It also saves by itself.)'); } }[k]; if (f) { e.preventDefault(); f(); } return; }
+  if (ctrl) { const f = { z: e.shiftKey ? M.redo : M.undo, y: M.redo, c: M.copySel, x: () => { M.copySel(); M.remove(); }, d: M.duplicate, a: () => M.select(S.doc.objs.filter(o => !o.lock && !o.hide).map(o => o.id)), g: e.shiftKey ? M.ungroup : M.group, e: exportPop, s: async () => { if (await saveAll()) toast('Saved. (It also saves by itself.)'); } }[k]; if (f) { e.preventDefault(); f(); } return; }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.tool === 'nodes' && S.nodeSel) dropSelNode(); else if (S.tool === 'pull' && S.pullSel >= 0) { const o = M.selected()[0]; o.pulls = o.pulls.filter((_, i) => i !== S.pullSel); S.pullSel = -1; M.touch(o); commit(); emit('ui'); } else if (S.sel.length) M.remove(); return; }
   const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && S.sel.length) { e.preventDefault(); const m = e.shiftKey ? 10 : 1; M.shift(() => M.selected().forEach(o => { o.x += a[0] * m; o.y += a[1] * m; })); return; }
   const join = { f: () => M.fuse('union'), a: () => M.cutApart(), b: () => M.unfuse() }[k]; if (join && !e.altKey && S.sel.length) { join(); return; } if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (k === 'i') pickFile(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);

@@ -158,10 +158,30 @@ export default async function () {
   clear(); const sn = put('snow', { x: 500, y: 500, w: 200, h: 200 }); sn.p.len = 0; M.touch(sn); ok('a snowflake without twigs', M.geo(sn).cs.reduce((n, c) => n + c.n.length, 0) > 12);
   clear(); const still = put('square', { x: 700, y: 300, w: 100, h: 100, r: 20 }), mv = put('square', { x: 300, y: 600, w: 80, h: 80 }); M.select([mv.id]); setTool('select'); const goal = G.ap(M.mat(still), [-50, 50]), dx = goal[0] - 340, dy = goal[1] - 560; ev('pointerdown', [300, 600]); ev('pointermove', [350, 650], { ctrlKey: true }); ev('pointermove', [380, 680], { ctrlKey: true }); ev('pointermove', [300 + dx + 3 * e, 600 + dy + 2 * e]); ev('pointerup', [300 + dx + 3 * e, 600 + dy + 2 * e]); ok('the corner magnet works after Ctrl', near(mv.x + 40, goal[0], .05) && near(mv.y - 40, goal[1], .05), `${(mv.x + 40 - goal[0]).toFixed(2)},${(mv.y - 40 - goal[1]).toFixed(2)}`);
   }
+  // New theme art must be independent, editable and safe to save.
+  {
+    const { CRESTS, build } = await import('/js/presets.js'), { THEMES } = await import('/js/settings.js');
+    const { crestPic, presetTiles } = await import('/js/panels.js');
+    const missing = Object.keys(THEMES).filter(k => !CRESTS[k]);
+    ok('every theme has a crest', !missing.length, missing);
+    for (const [key, p] of Object.entries(CRESTS)) {
+      const objs = build(p.f), other = build(p.f), ids = new Set(other.map(o => o.id));
+      const valid = objs.every(o => {
+        const b = M.worldBox(o);
+        return o.g === objs[0].g && !ids.has(o.id) && b.x0 >= 0 && b.y0 >= 0 && b.x1 <= 1000 && b.y1 <= 1000 && b.x1 > b.x0 && b.y1 > b.y0;
+      });
+      const canvas = crestPic(key, 54);
+      ok('editable crest ' + p.name, valid && objs.length > 1 && canvas.width >= 54 && objs[0].g !== other[0].g);
+    }
+    const a = presetTiles(() => {}), b = presetTiles(() => {});
+    ok('the Emblems menu leaves Gallery previews in place', a.querySelectorAll('canvas').length === b.children.length);
+  }
   // movement: switched off and on again, and the diary
   {
   const st = await import('/js/settings.js'), L = await import('/js/log.js'), { settingsPop } = await import('/js/panels.js'), was = st.set.motion, snd = st.set.sound, find = t => [...document.querySelectorAll('#pop button')].find(b => b.textContent.startsWith(t));
-  st.set.motion = true; settingsPop(); await until(() => find('Calm mode')); find('Calm mode').click(); await wait(40); const off = !st.set.motion && !st.set.sound, notice = !!find('Turn movement on'); find('Turn movement on')?.click(); await wait(40); ok('movement off and on again', off && notice && st.set.motion && !find('Turn movement on')); find('Calm mode').click(); await wait(40); find('Calm mode').click(); await wait(40); ok('Calm mode switches back', st.set.motion && st.set.sound); st.set.motion = was; st.set.sound = snd; st.applyTheme(); st.keepSettings(); (await until(() => document.querySelector('#pop .x'))).click();
+  st.set.motion = true; settingsPop(); await until(() => find('Calm mode')); find('Calm mode').click(); await wait(40); const off = !st.set.motion && !st.set.sound, notice = !!find('Turn movement on'); find('Turn movement on')?.click(); await wait(40); ok('movement off and on again', off && notice && st.set.motion && !find('Turn movement on')); find('Calm mode').click(); await wait(40); find('Calm mode').click(); await wait(40); ok('Calm mode restores movement without unmuting', st.set.motion && !st.set.sound);
+  find('Sounds').click(); find('Calm mode').click(); find('Calm mode').click();
+  ok('Calm mode restores sound when it was on', st.set.motion && st.set.sound); st.set.motion = was; st.set.sound = snd; st.applyTheme(); st.keepSettings(); (await until(() => document.querySelector('#pop .x'))).click();
   const n0 = (await L.readLog()).split('\n').length; L.log('could not save C:\\Users\\Somebody\\art.svg'); console.error(new Error('test of the diary')); console.error(new Error('test of the diary')); const txt = await L.readLog(); ok('mistakes go into the diary', /ERROR Error: test of the diary/.test(txt) && !/Somebody/.test(txt) && txt.split('\n').length <= n0 + 4, txt.split('\n').slice(-2).join(' / ').slice(0, 160));
   }
   // safety

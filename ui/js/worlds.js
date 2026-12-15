@@ -14,6 +14,77 @@ export const bolt = (s, x0, y0, x1, y1, seed, al, c, c2) => { const p = [], d = 
 const sway = (s, x, y, L, w, t, c) => { const p = [x, y]; for (let i = 1; i <= 8; i++) p.push(x + sin(t + i * .55) * i * L * .018, y - L * i / 8); s.line(p, w, 1, c); };
 const RAY = COGS[2].split('Z')[0] + 'Z'; // a cog without holes
 
+// Extra scenery is painted into the still layer once per theme or resize.
+function cavern(s, W) {
+  const cx = W * .74;
+  // A guardian carved into the cave wall. The live eyes sit in these sockets.
+  for (const d of [-1, 1]) {
+    const face = (p, c) => s.fill(p.map((v, i) => i % 2 ? v : cx + d * v), 1, c);
+    face([0, 194, 81, 213, 158, 278, 132, 367, 60, 427, 0, 447], '#092d1c');
+    face([0, 194, 81, 213, 158, 278, 130, 266, 60, 242], '#135236');
+    face([15, 319, 127, 269, 101, 357, 41, 368], '#02180f');
+    face([3, 318, 128, 256, 115, 279, 18, 332], '#20714a');
+    face([0, 341, 53, 394, 0, 423], '#104029');
+    face([16, 400, 31, 390, 30, 406, 18, 413], '#02180f');
+    face([51, 428, 79, 416, 56, 477], '#5d9976');
+    face([51, 428, 62, 423, 56, 477], '#bfd8aa');
+    for (let k = 0; k < 4; k++) {
+      const x = cx + d * (121 - k * 19), y = 365 + k * 14;
+      s.line([x, y, x - d * 9, y + 14, x - d * 23, y + 9], 3, .75, '#22704a');
+    }
+  }
+  s.fill([cx, 219, cx + 21, 256, cx, 295, cx - 21, 256], 1, '#198755');
+  s.fill([cx, 219, cx, 282, cx - 21, 256], 1, '#7be991');
+  for (let i = 0; i < 19; i++) {
+    const x = W * hash(i, 12), y = 537 + 8 * sin(i), h = 18 + hash(i, 11) * 60;
+    for (const d of [-1, 1]) {
+      const X = x + d * h * .28, Y = y - h * (d < 0 ? .7 : 1);
+      s.fill([x - 14, y, X - 6, Y + 12, X, Y, X + 8, Y + 14, x + 11, y], 1, '#0f603b');
+      s.fill([x, y, X - 6, Y + 12, X, Y], .74, '#3bdf77');
+      s.line([X, Y, X + 8, Y + 14], 1.6, .8, '#c4ffaf');
+    }
+  }
+}
+function reef(s, W) {
+  const cx = W * .2;
+  // Torn sails, stays, a broken rail and warm light behind the portholes.
+  for (const a of [-60, 20]) {
+    const x = cx + a - 18;
+    s.line([x - 38, 353, x + 36, 347], 5, 1, '#091921');
+    s.line([x - 78, 475, x, 330, x + 90, 454], 1.8, .85, '#091921');
+    s.fill([x - 36, 354, x + 35, 348, x + 23, 374, x + 39, 412, x + 14, 401, x + 4, 418, x - 3, 395, x - 23, 409, x - 42, 391], .85, '#255569');
+    s.line([x - 34, 355, x - 40, 385, x - 23, 407], 2, .5, '#608896');
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = cx - 106 + i * 34, y = 495 + i * 4;
+    s.ring(x, y, 8, 2, 1, '#285465');
+    if (i % 3 !== 1) { s.soft(x, y, 24, .48, '#ffc269'); s.dot(x, y, 5, .8, '#ffdb87'); }
+    s.line([x - 10, y - 30, x - 9, y - 48, x + 18, y - 45], 3, 1, '#0a1a20');
+  }
+  // Branching coral fans; small tips carry a bead of light.
+  function sprig(x, y, a, len, n, c) {
+    const X = x + sin(a) * len, Y = y - cos(a) * len;
+    s.line([x, y, X, Y], n * 1.6 + 1, .94, c);
+    if (!n) return s.dot(X, Y, 1.8, .86, '#ffccac');
+    sprig(X, Y, a - .43, len * .74, n - 1, c);
+    sprig(X, Y, a + .55, len * .7, n - 1, c);
+  }
+  for (let i = 0; i < 12; i++) sprig(W * hash(i, 19), 592, -.3, 14 + hash(i, 17) * 22, 4, ['#cc5780', '#288994', '#995cad'][i % 3]);
+}
+function mushrooms(s, W) {
+  for (let i = 0; i < 10; i++) {
+    const x = W * hash(i, 21), y = 560 + hash(i, 20) * 35;
+    for (let j = 0; j < 3; j++) {
+      const X = x + (j - 1) * 24, h = 13 + hash(i, j) * 35, c = j ? '#72efcb' : '#b498ff';
+      s.soft(X, y - h, h, .27, c);
+      s.line([X + 3, y, X - 2, y - h * .48, X, y - h], h * .14, .9, '#82bbac');
+      s.shape('M-5 0 Q-4 -4 0 -4 Q4 -4 5 0 Q0 2 -5 0Z', X, y - h, h * .105, sin(i + j) * .23, .93, c, .28, 1, 1);
+      s.shape('M-5 0 Q-4 -4 0 -4 Q4 -4 5 0 Q0 -1 -5 0Z', X, y - h, h * .105, sin(i + j) * .23, .89, c, 0, 1, 1);
+      s.dot(X - h * .14, y - h * 1.2, h * .056, .85, '#effff6');
+    }
+  }
+}
+
 // ---------- scenes: (W) => [still part (drawn once), moving part] ----------
 export const WORLDS = {
   venom(W) { // a snake pit: venom pool, vines, and something watching
@@ -22,6 +93,7 @@ export const WORLDS = {
       sky(x, W, '#03110a', '#072415', '#0b3a1f'); s.fill(ridge(W, 400, 170, 9, 4), 1, '#06200f');
       for (let i = 0; i < 9; i++) { const X = W * (i + .5) / 9, l = 90 + hash(i, 2) * 130; s.fill([X - 46, -5, X + 46, -5, X + 8, l, X, l + 24, X - 8, l], 1, i % 2 ? '#041709' : '#05200e'); }
       for (let i = 0; i < 12; i++) { const X = hash(i, 8) * W, l = 120 + hash(i, 9) * 160, p = []; for (let k = 0; k <= 10; k++) p.push(X + sin(k * .8 + i) * 12, l * k / 10); s.line(p, 5, 1, '#0d4a24'); for (let k = 2; k < 10; k += 2) s.shape(SIGN.leaf, p[k * 2] + 8, p[k * 2 + 1], 2.2, .6 + (k % 4) * .5, 1, '#13693a', 0, 1, 1); }
+      cavern(s, W);
       s.fill(ridge(W, 535, 8, 7, 1, true), 1, '#15803a'); s.fill(ridge(W, 552, 6, 9, 3, true), 1, '#1fae4d');
     }, (s, x, t) => {
       s.soft(W * .5, 640, W * .55, .3 + .06 * sin(t), '#36f06c'); for (let i = 0; i < 6; i++) { const k = (t * .16 + i / 6) % 1; s.shape(circ(5), W * hash(i, 4), 565, 3 + k * 14, 0, (1 - k) * .6, '#b5ffc6', .25 / (1 + k), 1, .18); }
@@ -39,13 +111,14 @@ export const WORLDS = {
   },
   terminal(W) { // a wall of screens: DNA scan, neural network, radar, code, heartbeat
     const g = '#00ff41', d = '#0c7a2b', S = [[.03, 40, .3, 250], [.36, 60, .3, 330], [.69, 30, .28, 210], [.05, 330, .28, 220], [.69, 280, .28, 260]].map(q => [q[0] * W, q[1], q[2] * W, q[3]]), net = [3, 5, 6, 5, 2].flatMap((n, l) => Array.from({ length: n }, (_, i) => [l, S[1][0] + S[1][2] * (l + .6) / 5.2, S[1][1] + 40 + (S[1][3] - 60) * (i + .5) / n]));
+    const layers = [1, 2, 3, 4].map(layer => net.filter(q => q[0] === layer));
     return [(s, x) => {
       sky(x, W, '#000000', '#010a04', '#02140a'); for (let i = 0; i < 14; i++) { const X = W * (i + .5) / 14; s.line([X, 0, X, 600], 1, .5, '#06260f'); }
       for (const [X, Y, w, h] of S) { s.rect(X - 8, Y - 8, w + 16, h + 16, 1, '#0a1c10'); s.rect(X, Y, w, h, 1, '#010a04'); s.line([X, Y, X + w, Y, X + w, Y + h, X, Y + h], 2, 1, d, true); s.rect(X, Y, w, 18, 1, '#06300f'); for (let i = 0; i < 3; i++) s.dot(X + 12 + i * 13, Y + 9, 3.5, 1, i ? d : g); }
       s.rect(W * .36, 440, W * .3, 90, 1, '#07180c'); for (let r = 0; r < 4; r++) for (let i = 0; i < 14; i++) s.rect(W * .365 + i * W * .0208, 447 + r * 20, W * .017, 15, 1, '#0d3a1b'); for (const [a, b, l] of net) for (const [c, e, f] of net) if (c === a + 1) s.line([b, l, e, f], .8, .5, d);
     }, (s, x, t) => {
       { const [X, Y, w, h] = S[0], m = Y + h / 2 + 8, sc = X + 14 + (sin(t * .7) * .5 + .5) * (w - 28); for (let i = 0; i < 26; i++) { const u = i / 25, px = X + 16 + u * (w - 32), a = u * 9 + t * 1.6, y1 = m + sin(a) * h * .3, y2 = m - sin(a) * h * .3, on = abs(px - sc) < 22; s.line([px, y1, px, y2], 1.6, on ? 1 : .45, on ? '#d9ffe3' : d); s.dot(px, y1, 3 + cos(a) * 1.4, 1, on ? '#ffffff' : g); s.dot(px, y2, 3 - cos(a) * 1.4, 1, on ? '#ffffff' : '#17b53c'); } s.rect(sc - 1, Y + 20, 2, h - 22, .9, g); s.soft(sc, m, 46, .35, g); }
-      for (const [l, X, Y] of net) { const k = sin(t * 2.2 - l * 1.1 + Y) * .5 + .5; s.soft(X, Y, 15, k * .7, g); s.dot(X, Y, 5, 1, k > .6 ? '#d9ffe3' : g); } for (let i = 0; i < 16; i++) { const u = t * .55 + hash(i, 1), k = u % 1, n = floor(u) * 31 + i, A = net[floor(hash(n, 2) * 19)], B = net.filter(q => q[0] === A[0] + 1), C = B[floor(hash(n, 3) * B.length)]; if (C) s.dot(lerp(A[1], C[1], k), lerp(A[2], C[2], k), 2.6, 1, '#ffffff'); }
+      for (const [l, X, Y] of net) { const k = sin(t * 2.2 - l * 1.1 + Y) * .5 + .5; s.soft(X, Y, 15, k * .7, g); s.dot(X, Y, 5, 1, k > .6 ? '#d9ffe3' : g); } for (let i = 0; i < 16; i++) { const u = t * .55 + hash(i, 1), k = u % 1, n = floor(u) * 31 + i, A = net[floor(hash(n, 2) * 19)], B = layers[A[0]], C = B[floor(hash(n, 3) * B.length)]; if (C) s.dot(lerp(A[1], C[1], k), lerp(A[2], C[2], k), 2.6, 1, '#ffffff'); }
       { const [X, Y, w, h] = S[2], cx = X + w / 2, cy = Y + h / 2 + 8, r = min(w, h) * .4, a = t * 1.1; for (const k of [.33, .66, 1]) s.ring(cx, cy, r * k, 1.2, .8, d); for (let i = 0; i < 12; i++) s.line([cx, cy, cx + cos(a - i * .05) * r, cy + sin(a - i * .05) * r], 3, .5 * (1 - i / 12), g); for (let i = 0; i < 5; i++) { const b = hash(i, 4) * TAU, f = 1 - mod(a - b, TAU) / TAU; s.dot(cx + cos(b) * r * hash(i, 5), cy + sin(b) * r * hash(i, 5), 4, f, g); } }
       { const [X, Y, w, h] = S[3]; for (let i = 0; i < 13; i++) { const sc = floor(t * 3) + i, l = hash(sc, 2); s.rect(X + 12 + (hash(sc, 3) > .6 ? 18 : 0), Y + 28 + i * (h - 34) / 13, l * (w - 60) + 10, 5, i === 12 ? 1 : .6, l > .8 ? '#b9ffcb' : g); } }
       { const [X, Y, w, h] = S[4], p = []; for (let i = 0; i <= 60; i++) { const u = i / 60, v = mod(u * 2.4 - t * .5, 1); p.push(X + 8 + u * (w - 16), Y + 80 - (v > .4 && v < .46 ? 46 : v >= .46 && v < .5 ? -24 : 0)); } s.line(p, 2, 1, g); for (let i = 0; i < 12; i++) { const k = (.3 + .7 * abs(sin(t * 1.3 + i * 1.7))) * (h - 170); s.rect(X + 12 + i * (w - 20) / 12, Y + h - 10 - k, (w - 20) / 12 - 5, k, .75, i % 3 ? d : g); } }
@@ -55,7 +128,7 @@ export const WORLDS = {
     const eyes = tiny('eyes', '#d6ffe9', '#2fbf7f', Array.from({ length: 22 }, (_, i) => [hash(i, 1) * W, 300 + hash(i, 2) * 190, 0, 0, 0]), { count: 34, size: 17, spread: 20, v: .5 }), fly = tiny('fireflies', '#c8ff8a', '#6df2b0', row(16, 0, W, 430), { count: 26, size: 9, spread: 200, v: .4 }), leaf = tiny('wind', '#6df2b0', '#2b8f62', row(8, -60, W * .7, 260, 1, 0), { count: 14, size: 10, spread: 260, v: .4 });
     return [(s, x) => {
       sky(x, W, '#06140f', '#0f3325', '#1d5a41'); s.soft(W * .72, 150, 230, .5, '#b9ffe0'); s.dot(W * .72, 150, 72, 1, '#dcfff0'); for (const [a, b, r] of [[-22, -16, 14], [26, 14, 10], [-4, 32, 8]]) s.dot(W * .72 + a, 150 + b, r, .25, '#6db899');
-      for (let l = 0; l < 3; l++) for (let i = 0; i < 9 - l; i++) tree(s, W * (i + hash(i, l) * .8) / (8 - l), 560 + l * 20, [350, 440, 560][l], [11, 18, 30][l], ['#15442f', '#0c2c1e', '#05150e'][l], i + l * 9); s.fill(ridge(W, 560, 10, 9, 2, true), 1, '#04120b');
+      for (let l = 0; l < 3; l++) for (let i = 0; i < 9 - l; i++) tree(s, W * (i + hash(i, l) * .8) / (8 - l), 560 + l * 20, [350, 440, 560][l], [11, 18, 30][l], ['#15442f', '#0c2c1e', '#05150e'][l], i + l * 9); s.fill(ridge(W, 560, 10, 9, 2, true), 1, '#04120b'); mushrooms(s, W);
     }, (s, x, t) => { emitParts(s, eyes, t); for (let i = 0; i < 9; i++) s.soft(mod(i * 190 + t * (8 + i * 2), W + 500) - 250, 520 + sin(t * .3 + i) * 20, 190, .16, '#a9e8cc'); emitParts(s, fly, t); emitParts(s, leaf, t); }];
   },
   necro(W) { // a graveyard ritual
@@ -87,7 +160,7 @@ export const WORLDS = {
   },
   ocean(W) { // a shipwreck, jellyfish and an anglerfish
     const bub = tiny('bubbles', '#c8f2ff', '#35d4ff', row(9, 0, W, 560), { count: 40, size: 13, spread: 480, v: .45 }), A = W * .84;
-    return [(s, x) => { sky(x, W, '#0d5a7a', '#083048', '#020c16'); s.fill(ridge(W, 480, 60, 9, 8), 1, '#04202f'); s.shape('M-5 1L-4 -1H3L5 -3L4.500 2L3 4H-3.500Z', W * .2, 490, 34, .12, 1, '#0a1a20', 0, 1, 1); for (const a of [-60, 20]) s.line([W * .2 + a, 470, W * .2 + a - 18, 330], 8, 1, '#0a1a20'); s.fill(ridge(W, 560, 12, 8, 1, true), 1, '#0b1c24'); }, (s, x, t) => {
+    return [(s, x) => { sky(x, W, '#0d5a7a', '#083048', '#020c16'); s.fill(ridge(W, 480, 60, 9, 8), 1, '#04202f'); s.shape('M-5 1L-4 -1H3L5 -3L4.500 2L3 4H-3.500Z', W * .2, 490, 34, .12, 1, '#0a1a20', 0, 1, 1); for (const a of [-60, 20]) s.line([W * .2 + a, 470, W * .2 + a - 18, 330], 8, 1, '#0a1a20'); s.fill(ridge(W, 560, 12, 8, 1, true), 1, '#0b1c24'); reef(s, W); }, (s, x, t) => {
       for (let i = 0; i < 6; i++) { const X = W * (i + .5) / 6 + sin(t * .3 + i) * 30; s.fill([X - 14, -5, X + 22, -5, X + 110, 520, X - 40, 520], .05 + .025 * sin(t * .7 + i * 2), '#b8f0ff'); } for (let i = 0; i < 18; i++) sway(s, W * hash(i, 3), 590, 90 + hash(i, 4) * 170, 8, t * .9 + i, i % 2 ? '#0e5a46' : '#127a58');
       for (let i = 0; i < 4; i++) { const X = W * (.3 + i * .16) + sin(t * .25 + i * 2) * 40, Y = 170 + i * 45 + sin(t * .5 + i) * 34, p = 1 + .12 * sin(t * 2 + i), c = ['#c98aff', '#6df2ff', '#ff8ad0', '#8affc8'][i]; s.soft(X, Y, 70, .45, c); s.shape('M-5 1C-5 -6 5 -6 5 1Q2.500 -.5 0 1Q-2.500 -.5 -5 1Z', X, Y, 5.5, 0, .85, c, 0, p, 2 - p); for (let k = -2; k < 3; k++) { const q = []; for (let j = 0; j < 7; j++) q.push(X + k * 9 + sin(t * 2 + j * .8 + k) * 5, Y + 6 + j * 10); s.line(q, 2, .7, c); } }
       for (let i = 0; i < 14; i++) { const k = i < 7 ? 1 : -1, X = mod(k * t * 26 + i * 37 + (i < 7 ? 0 : 400), W + 260) - 130, Y = (i < 7 ? 300 : 415) + sin(t + i) * 8 + (i % 3) * 22; fig(s, F.fish, X, Y, 2.6, 0, .9, i < 7 ? '#ffc04a' : '#35d4ff', '#ffffff', k); }
