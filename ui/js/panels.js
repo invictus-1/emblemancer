@@ -8,7 +8,7 @@ import { KINDS, GROUPS, MOST, FORMS, FROM } from './parts.js';
 import { comboFor, COMBOS } from './rare.js';
 import { TYPES } from './types.js';
 import * as Mir from './mirror.js';
-import { set, sound, quietFor, rewind, loadSong, NOTES, keepSettings, THEMES, applyTheme, kv, NATIVE } from './settings.js';
+import { set, sound, quietFor, rewind, loadSong, NOTES, keepSettings, THEMES, unlocked, discover, applyTheme, kv, NATIVE } from './settings.js';
 import { setTool, fitPage, zoomBy, zoomTo, readTheme, busy, viewCentre, resizeStage } from './stage.js';
 import { PRESETS, CRESTS, build } from './presets.js';
 import { animate, burst } from './flair.js';
@@ -119,11 +119,12 @@ function props() {
   if (!s.length && S.tool !== 'paint') { P.replaceChildren(...pagePanel()); return; }
   const tabs = s.length ? seg({ shape: s.length > 1 ? 'Fuse' : 'Shape', paint: 'Paint', size: 'Size & turn' }, S.tab, v => { S.tab = v; props(); P.scrollTop = 0; }) : h('h3', 0, 'Choose a paint, then click a shape');
   const body = !s.length || S.tab === 'paint' ? paintPanel(s) : S.tab === 'size' ? sizePanel(s) : one ? shapePanel(one) : fusePanel(s);
-  P.replaceChildren(tabs, ...body.flat(9).filter(Boolean)); P.scrollTop = keep;
+  P.replaceChildren(tabs, studioButton(), ...body.flat(9).filter(Boolean)); P.scrollTop = keep;
 }
+const studioButton = () => btn('Studio', 'stuff', () => emit('studio'), '', 'Theme magic, materials, evolution and the chaos lab');
 function pagePanel() {
   const d = S.doc, n = (l, k) => { const i = h('input', { type: 'number', min: '16', max: '8000', 'aria-label': 'Page ' + l }); i.value = d[k]; i.addEventListener('change', () => { const v = G.clamp(Math.round(+i.value) || d[k], 16, 8000), o = d[k]; d[k] = v; d.objs.forEach(q => { q[k === 'w' ? 'x' : 'y'] += (v - o) / 2; if (q.tc) q.tc = k === 'w' ? [q.tc[0] + (v - o) / 2, q.tc[1]] : [q.tc[0], q.tc[1] + (v - o) / 2]; }); i.value = v; commit(); fitPage(); }); return h('label', { class: 'between' }, l, h('span', { class: 'num' }, i)); };
-  return [h('h3', 0, 'Page'), toggle('See-through page', !d.bg, v => { d.bg = v ? null : '#0b0f0c'; commit(); props(); }), d.bg && h('span', { class: 'quiet' }, 'Page color'), d.bg && colors(d.bg, c => { d.bg = c; emit('draw'); }), h('div', { class: 'sep' }), h('h3', 0, 'Page size'), n('Width', 'w'), n('Height', 'h')].filter(Boolean);
+  return [studioButton(), h('h3', 0, 'Page'), toggle('See-through page', !d.bg, v => { d.bg = v ? null : '#0b0f0c'; commit(); props(); }), d.bg && h('span', { class: 'quiet' }, 'Page color'), d.bg && colors(d.bg, c => { d.bg = c; emit('draw'); }), h('div', { class: 'sep' }), h('h3', 0, 'Page size'), n('Width', 'w'), n('Height', 'h')].filter(Boolean);
 }
 function shapePanel(o) {
   const out = [], live = f => v => { M.keepCentre(o, () => f(v)); changed(o); };
@@ -180,7 +181,7 @@ function paintPanel(s) {
   if (t === 'parts') { // cur is the first kind. With mixing on, cur.more holds the others, each with its own settings
     const more = () => cur.mix && cur.more || [], li = Math.min(S.mixAt || 0, more().length), L = li ? more()[li - 1] : cur, to = p => li ? { more: cur.more.map((m, i) => i === li - 1 ? { ...m, ...p } : m) } : p, one = p => up(to(p)), set1 = p => now(to(p)), sk = (l, k, d, v = L[k]) => slider(l, v, d, x => one({ [k]: x }), done), all = () => [cur.kind, ...more().map(m => m.kind)], typed = () => [cur, ...more()].map(m => m.kind + (m.type === 2 ? ':2' : ''));
     const grid = (o, k, f, c = 'g3') => h('div', { class: 'grid ' + c }, Object.entries(o).map(([v, n]) => h('button', { class: (L[k] || Object.keys(o)[0]) === v ? 'on' : '', style: 'padding:0 4px', onclick: () => f(v) }, n)));
-    const found = was => { const c = comboFor(all()).filter(q => !was.includes(q)); if (c.length) { toast(`Secret combo found: ${c.map(q => q.name).join(', ')}! Wait for it…`); sound('fuse'); } };
+    const found = was => { const c = comboFor(all()).filter(q => !was.includes(q)); if (c.length) { c.forEach(q => discover('mix/' + q.name)); toast(`Secret combo found: ${c.map(q => q.name).join(', ')}! Wait for it…`); sound('fuse'); } };
     const puff = (el, k = typed(), big) => burst(el, k, cur.color, cur.color2 || cur.color, big), pick = v => {
       if (!cur.mix) return now({ kind: v, ...START[v] }); const l = more(), was = comboFor(all()), at = all().indexOf(v); S.mixAt = 0;
       if (at >= 0) { if (!l.length) return toast('One kind has to stay. Pick another one first.'); return now(at ? { more: l.filter((_, i) => i !== at - 1) } : { ...l[0], more: l.slice(1) }); }
@@ -220,9 +221,9 @@ function numbers() {
 
 // ---------- layers ----------
 let dragId = null; const layersSoon = () => soon(3)();
-export function thumb(objs, size, pad = 3) {
+export function thumb(objs, size, pad = 3, effects = false) {
   const c = document.createElement('canvas'), k = Math.min(2, devicePixelRatio || 1) * size; c.width = c.height = k; c.style.width = c.style.height = size + 'px'; const x = c.getContext('2d', { willReadFrequently: true }), b = objs.reduce((a, o) => { const q = M.worldBox(o), m = o.stroke.on ? o.stroke.w / 2 : 0; return [Math.min(a[0], q.x0 - m), Math.min(a[1], q.y0 - m), Math.max(a[2], q.x1 + m), Math.max(a[3], q.y1 + m)]; }, [1e9, 1e9, -1e9, -1e9]), z = (k - pad * 2) / Math.max(b[2] - b[0], b[3] - b[1], 1);
-  x.translate(k / 2, k / 2); x.scale(z, z); x.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); for (const o of objs) drawObj(x, objs.length > 1 ? o : M.share({ ...o, hide: false, glow: { on: false }, shadow: { on: false }, parts: { on: false } }, o), z, STILL, 300); return c;
+  x.translate(k / 2, k / 2); x.scale(z, z); x.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); for (const o of objs) drawObj(x, effects || objs.length > 1 ? o : M.share({ ...o, hide: false, glow: { on: false }, shadow: { on: false }, parts: { on: false } }, o), z, STILL, 300); return c;
 }
 // Each row is kept and reused. Only rows whose shape, paint or name changed are made again, and their pictures a few at a time.
 const ROWS = new Map(); let todo = [], painting = 0, head = null, list = null;
@@ -263,9 +264,25 @@ const fresh = () => { if (tilesTheme !== set.theme) { tilesTheme = set.theme; fo
 function drawTiles() { const t = performance.now(); while (waiting.length && performance.now() - t < 7) { const [k, n] = waiting.shift(); n.getContext('2d').drawImage(tiles[k] ||= pic(k, 52), 0, 0); } if (waiting.length) requestAnimationFrame(drawTiles); else drawing = false; }
 const tile = (k, size) => { fresh(); const n = document.createElement('canvas'); n.width = n.height = 104; if (size) n.style.cssText = `width:${size}px;height:${size}px`; if (tiles[k]) n.getContext('2d').drawImage(tiles[k], 0, 0); else { waiting.push([k, n]); if (!drawing) { drawing = true; requestAnimationFrame(drawTiles); } } return n; };
 export function warmTiles() { const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 6 }), 60)); idle(d => { fresh(); for (const k in SHAPES) { if (tiles[k]) continue; if (d.timeRemaining() < 3) break; tiles[k] = pic(k, 52); } if (Object.keys(SHAPES).some(k => !tiles[k])) warmTiles(); }); }
-function shapePop(el, f, left) { // basic shapes one by one, emblem shapes with all their versions next to each other
-  const go = k => () => { closePop(); f(k); }, basic = [], fams = []; for (const [k, d] of Object.entries(SHAPES)) { if (d.of) continue; const l = family(k); if (l.length < 2) basic.push(h('button', { onclick: go(k) }, tile(k), d.name)); else fams.push(h('div', { class: 'fam', style: `grid-column:span ${l.length}` }, h('span', 0, d.name), h('div', 0, l.map(n => h('button', { title: SHAPES[n].name, 'aria-label': SHAPES[n].name, onclick: go(n) }, tile(n)))))); }
-  openAt(el, [h('h3', 0, 'Basic shapes'), h('div', { class: 'tiles' }, basic), h('h3', 0, 'Emblem shapes, each with its other versions'), h('div', { class: 'fams' }, fams)], Math.min(790, innerWidth - (left ? 330 : 120)), left);
+function shapePop(el, f, left, pin = false) { // basic shapes one by one, emblem shapes with all their versions next to each other
+  const go = k => e => {
+    if (!pin) { closePop(); return f(k); }
+    const n = set.favorites.indexOf(k);
+    if (n < 0) set.favorites.push(k); else set.favorites.splice(n, 1);
+    keepSettings();
+    e.currentTarget.classList.toggle('on', n < 0);
+    e.currentTarget.setAttribute('aria-pressed', String(n < 0));
+  };
+  const attrs = k => {
+    const yes = pin && set.favorites.includes(k);
+    return {onclick:go(k),class:yes?'on':'','aria-pressed':pin?String(yes):null};
+  };
+  const basic = [], fams = []; for (const [k, d] of Object.entries(SHAPES)) { if (d.of) continue; const l = family(k); if (l.length < 2) basic.push(h('button', attrs(k), tile(k), d.name)); else fams.push(h('div', { class: 'fam', style: `grid-column:span ${l.length}` }, h('span', 0, d.name), h('div', 0, l.map(n => h('button', { title: SHAPES[n].name, 'aria-label': SHAPES[n].name, ...attrs(n) }, tile(n)))))); }
+  const favorites = set.favorites.filter(k => SHAPES[k]);
+  const head = [btn(pin ? 'Done pinning' : 'Pin shapes', 'stuff', () => { closePop(); shapePop(el, f, left, !pin); }, pin ? 'main' : '')];
+  if (pin) head.push(h('p', { class:'quiet' }, 'Choose favorites. Click again to unpin. Press Done pinning to use them.'));
+  else if (favorites.length) head.push(h('h3', 0, 'Favorites'), h('div', {class:'tiles pins'}, favorites.map(k => h('button', {onclick:go(k)}, tile(k), SHAPES[k].name))));
+  openAt(el, [...head, h('h3', 0, 'Basic shapes'), h('div', { class: 'tiles' }, basic), h('h3', 0, 'Emblem shapes, each with its other versions'), h('div', { class: 'fams' }, fams)], Math.min(790, innerWidth - (left ? 330 : 120)), left);
 }
 function place(objs) { // put a ready-made thing in the middle of what he is looking at
   const f = frame(objs), k = Math.min(S.doc.w, S.doc.h) / 1000, big = Math.max(f.w, f.h) * k > Math.min(S.doc.w, S.doc.h) * .95 ? .9 : 1, c = S.doc.objs.length ? viewCentre() : [S.doc.w / 2, S.doc.h / 2]; M.transform(M.snapshot(objs), { pivot: f.c, s: k * big, t: [c[0] - f.c[0], c[1] - f.c[1]] }); M.add(objs); emit('born', objs); setTool('select'); commit(); sound('place');
@@ -292,9 +309,9 @@ function preview(p, size, pad) {
 }
 export const crestPic = (theme, size) => preview(CRESTS[theme], size, Math.max(2, size * .06));
 export function crestBook(f) {
-  const tiles = Object.entries(CRESTS).map(([key, p]) => {
+  const tiles = Object.entries(CRESTS).filter(unlocked).map(([key, p]) => {
     const t = THEMES[key], found = set.stars?.[key];
-    return h('button', { style: `--tint:${t[7]}`, onclick: () => { closePop(); f(p.f, p.name); } },
+    return h('button', { style: `--tint:${t[7]}`, onclick: () => { discover('crest/'+key); closePop(); f(p.f, p.name); } },
       crestPic(key, 104), h('strong', 0, p.name), h('small', 0, t[0]), found && h('span', { title: 'Stars found in Play', 'aria-label': 'Stars found in Play' }, '★'));
   });
   openMid([h('h2', 0, 'Theme crests'), h('p', { class: 'quiet' }, 'Choose a crest to edit. You can change every shape.'),
@@ -306,7 +323,7 @@ export const presetTiles = f => h('div', { class: 'tiles lg' },
 
 export function settingsPop() {
   const re = () => { applyTheme(); readTheme(); keepSettings(); document.dispatchEvent(new Event('theme')); if (S.doc) refresh(); };
-  const tb = Object.entries(THEMES).map(([k, t]) => h('button', { style: `background:${t[2]};color:${t[5]};border-color:${set.theme === k ? t[7] : t[4]}`, 'aria-pressed': String(set.theme === k), onclick: () => { sound('place'); if (set.theme !== k && !set.motion) toast('Movement is switched off, so the theme changed without its animation.'); if (set.theme !== k) changeTheme(k, () => { const open = !pop.hidden && pop.querySelector('.themes'), y = pop.scrollTop; set.theme = k; re(); if (open) { settingsPop(); pop.scrollTop = y; } }); } }, crestPic(k, 34), t[0] + (set.theme === k ? ' ✓' : '')));
+  const tb = Object.entries(THEMES).filter(unlocked).map(([k, t]) => h('button', { style: `background:${t[2]};color:${t[5]};border-color:${set.theme === k ? t[7] : t[4]}`, 'aria-pressed': String(set.theme === k), onclick: () => { sound('place'); if (set.theme !== k && !set.motion) toast('Movement is switched off, so the theme changed without its animation.'); if (set.theme !== k) changeTheme(k, () => { const open = !pop.hidden && pop.querySelector('.themes'), y = pop.scrollTop; set.theme = k; re(); if (open) { settingsPop(); pop.scrollTop = y; } }); } }, crestPic(k, 34), t[0] + (set.theme === k ? ' ✓' : '')));
   const move = v => {
     if (v) set.beforeCalm = null;
     set.motion = v; re(); settingsPop();

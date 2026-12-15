@@ -88,6 +88,68 @@ function mushrooms(s, W) {
 
 // ---------- scenes: (W) => [still part (drawn once), moving part] ----------
 export const WORLDS = {
+  steam(W) {
+    const rose = (s,X,Y,r,t) => {
+      for (let j=0;j<8;j++) {
+        const a = j*PI/4 + t;
+        s.shape(SIGN.leaf,X+cos(a)*r*.6,Y+sin(a)*r*.6,r*.135,a,.88,j%2?'#ff959c':'#ffcd8a',0,1,1);
+      }
+      s.shape(COGS[1],X,Y,r*.11,-t,1,'#87304e',0,1,1);
+      s.dot(X,Y,r*.16,.97,'#fffcb3');
+    };
+    return [(s,x)=>{
+      sky(x,W,'#30193e','#bb5367','#ffba79','#43223f');
+      s.soft(W*.72,188,208,.9,'#ffbc89'); s.dot(W*.72,188,70,.95,'#ffe5b5');
+      for(let j=0;j<3;j++) s.fill(ridge(W,350+j*60,60,9,j,true),1,['#a55269','#5a3253','#2f1e3b'][j]);
+      for(let j=0;j<10;j++) {
+        const X = j*W/9, Y = 366+sin(j*6.9)*65;
+        s.line([X,550,X,Y],25,1,'#421f37'); s.line([X-6,550,X-6,Y],5,.8,'#f48c61');
+        s.line([X-16,Y,X+16,Y],12,1,'#773849'); s.line([X-16,Y-4,X+16,Y-4],3,1,'#ffcd89');
+        for(let k=0;k<4;k++) s.shape(SIGN.leaf,X+(k%2?19:-19),Y+44+k*22,6,k%2?-.6:.6,1,'#489085',0,1,.65);
+      }
+      for(let i=0;i<80;i++) rose(s,hash(i,11)*W,505+hash(i,12)*110,9+hash(i,13)*22,i);
+    },(s,x,t)=>{
+      for(let j=0;j<10;j++) {
+        const X = j*W/9, Y = 366+sin(j*6.9)*65;
+        for(let k=0;k<6;k++) {
+          const u = (t*.17+k/6+j*.7)%1;
+          s.soft(X+sin(t+j+u*7)*u*42,Y-u*215,22+u*57,.55*(1-u),'#fff6e2');
+        }
+        rose(s,X,Y-17,26+7*sin(j*47),t*.24+j);
+      }
+      rose(s,W*.5,238,66,t*.22);
+      for(let i=0;i<36;i++) s.dot(hash(i,82)*W+sin(i+t)*20,545-(t*25+i*71)%520,1.7,.72,'#fff69e');
+    }];
+  },
+  tesla(W) {
+    return [(s,x)=>{
+      sky(x,W,'#080e32','#342470','#227fa4','#090f31');
+      for(let i=0;i<170;i++) s.dot(hash(i,1)*W,hash(i,2)*380,.5+hash(i,3),.75,'#bdfaff');
+      s.soft(W*.5,207,245,.8,'#258fff');
+      for(let j=0;j<5;j++) s.ring(W*.5,207,64+j*16,1,.32,'#6ff8ff');
+      for(let i=0;i<3;i++) s.fill(ridge(W,495+i*59,85,18,23+i),1,['#2b497d','#182752','#0b1230'][i]);
+    },(s,x,t)=>{
+      for(let j=-2;j<=2;j++) {
+        const X=W*(.5+.21*j), Y=320+sin(t*.7+j)*9+abs(j)*44;
+        const a=X-81, b=X+81;
+        s.fill([a,Y,b,Y,X+37,Y+79,X+19,Y+62,X-8,Y+115,X-44,Y+52],1,'#0b1633');
+        s.fill([a,Y,X-23,Y,X-8,Y+115,X-44,Y+52],1,'#283d77');
+        for(let i=-3;i<=3;i++) {
+          const h = 94-abs(i)*21+sin(i*4)*14, v=X+18*i;
+          s.fill([v-10,Y,v-6,Y-h+20,v,Y-h,v+9,Y-h+16,v+10,Y],1,i%2?'#4753bf':'#21306b');
+          s.line([v,Y-h,v+8,Y-h+16,v+9,Y-6],2,.9,'#83ffef');
+        }
+        s.line([a,Y,b,Y],5,1,'#4ef8ea'); s.soft(X,Y-115,60,.8,'#6bb7ff');
+        s.dot(X,Y-115,9,1,'#daffff'); s.ring(X,Y-115,17,2,.8,'#38ffff');
+        if(j<2) bolt(s,X,Y-115,X+.21*W,Y-115+44*(j<0?-1:1),floor(t*3)+10*j,.65,'#9fffff','#b77eff');
+        for(let i=0;i<9;i++) {
+          const u=(t*.33+i*.64)%1;
+          s.line([X+i*12-48,Y+60+u*108,X+i*12-48,Y+76+u*108],2,.7*(1-u),'#39fff3');
+        }
+      }
+      for(let i=0;i<8;i++) s.shape(SIGN.star4,W*.5+cos(i*PI/4+t*.35)*97,207+sin(i*PI/4+t*.35)*97,1.6,t,1,'#eaffff',0,1,1);
+    }];
+  },
   venom(W) { // a snake pit: venom pool, vines, and something watching
     const drip = tiny('toxic', '#36f06c', '#b5f51d', [.12, .31, .5, .68, .87].map(u => [W * u, 175 + sin(u * 20) * 30, 0, 1, 0]), { count: 9, size: 17, spread: 330, v: .5 }), bub = tiny('bubbles', '#8dffac', '#36f06c', row(14, 0, W, 560), { count: 26, size: 12, spread: 90, v: .5 });
     return [(s, x) => {
@@ -183,8 +245,8 @@ export const WORLDS = {
   },
   storm(W) { // the lightning glows softly and never flashes the whole screen
     const wind = tiny('wind', '#8a9ab8', '#c8d4ec', row(7, -80, W * .6, 420, 1, 0), { count: 20, size: 10, spread: 330, v: .9 });
-    return [(s, x) => { sky(x, W, '#0a0e18', '#25304a', '#50628a'); s.fill(ridge(W, 400, 230, 9, 2), 1, '#1c2740'); s.fill(ridge(W, 480, 190, 11, 7), 1, '#121a2c'); detail.railway(s, W); for (let i = 0; i < 11; i++) s.shape('M-1 5V1L-2.500 1L-1 -1.500L-2 -1.500L0 -5L2 -1.500L1 -1.500L2.500 1L1 1V5Z', W * (i + .5) / 11 + hash(i, 4) * 40, 570 - hash(i, 5) * 20, 8 + hash(i, 6) * 5, 0, 1, '#0a0f1a', 0, 1, 1); s.fill(ridge(W, 580, 8, 9, 3, true), 1, '#080c15'); }, (s, x, t) => {
-      detail.train(s, W, t);
+    return [(s, x) => { sky(x, W, '#0a0e18', '#25304a', '#50628a'); s.fill(ridge(W, 400, 230, 9, 2), 1, '#1c2740'); s.fill(ridge(W, 480, 190, 11, 7), 1, '#121a2c'); detail.railway(s, W); for (let i = 0; i < 11; i++) s.shape('M-1 5V1L-2.500 1L-1 -1.500L-2 -1.500L0 -5L2 -1.500L1 -1.500L2.500 1L1 1V5Z', W * (i + .5) / 11 + hash(i, 4) * 40, 570 - hash(i, 5) * 20, 8 + hash(i, 6) * 5, 0, 1, '#0a0f1a', 0, 1, 1); s.fill(ridge(W, 580, 8, 9, 3, true), 1, '#080c15'); }, (s, x, t, route) => {
+      detail.train(s, W, t, route);
       for (let j = 0; j < 2; j++) { const u = t / 2.6 + j * .55, k = floor(u), a = (u - k) * 2.6; if (a > .9 || hash(k, j + 3) < .25) continue; const X = W * lerp(.1, .9, hash(k, j)), al = (1 - a / .9) ** 1.5 * min(1, a * 8); s.soft(X, 90, 260, al * .5, '#fff3b0'); bolt(s, X, 80, X + (hash(k, 7) - .5) * 200, 350 + hash(k, 8) * 120, k * 7 + j, al, '#ffffff', '#ffe14a'); }
       for (let i = 0; i < 16; i++) s.soft(mod(i * 120 + t * (9 + i % 5 * 4), W + 400) - 200, 40 + (i % 3) * 34, 170, .75, i % 2 ? '#1a2236' : '#2c3854'); for (let i = 0; i < 70; i++) { const k = (t * 1.5 + hash(i, 1)) % 1, X = hash(i, 2) * (W + 100) - k * 60; s.line([X, k * 640, X - 5, k * 640 + 22], 1.5, .4, '#b8c8ea'); } emitParts(s, wind, t);
     }];
@@ -236,7 +298,7 @@ export const WORLDS = {
 };
 
 // ---------- clicking on a scene makes something happen there ----------
-export const POKE = { venom: ['toxic', 'eyes', 'maws'], slime: ['bubbles', 'toxic', 'ducks'], terminal: ['code', 'glitch', 'pulse'], forest: ['ghosts', 'fireflies', 'eyes'], necro: ['skulls', 'occult', 'ghosts'], ember: ['boom', 'flames', 'embers'], blood: ['bats', 'spiders', 'chains'], ocean: ['tentacles', 'bubbles'], meadow: ['ducks', 'magic', 'wind'], storm: ['lightning', 'wind'], clock: ['gears', 'sparks', 'pulse'], ice: ['snow', 'crystals'], arcade: ['glitch', 'sparks', 'stars'], space: ['stars', 'void', 'rift'], tomb: ['occult', 'spiders', 'magic'] };
+export const POKE = { steam: ['smoke','bubbles','fireflies'], tesla: ['lightning','pulse','stars'], venom: ['toxic', 'eyes', 'maws'], slime: ['bubbles', 'toxic', 'ducks'], terminal: ['code', 'glitch', 'pulse'], forest: ['ghosts', 'fireflies', 'eyes'], necro: ['skulls', 'occult', 'ghosts'], ember: ['boom', 'flames', 'embers'], blood: ['bats', 'spiders', 'chains'], ocean: ['tentacles', 'bubbles'], meadow: ['ducks', 'magic', 'wind'], storm: ['lightning', 'wind'], clock: ['gears', 'sparks', 'pulse'], ice: ['snow', 'crystals'], arcade: ['glitch', 'sparks', 'stars'], space: ['stars', 'void', 'rift'], tomb: ['occult', 'spiders', 'magic'] };
 export function poke(s, p, t, C) { // p = { x, y, t0, kind, n }. Says false once it is over
   const a = (t - p.t0) / 2.2; if (a >= 1) return false; const q = p.q ||= tiny(p.kind, C.ink, C.acc, Array.from({ length: 14 }, (_, i) => { const b = i * TAU / 14; return [p.x + cos(b) * 16, p.y + sin(b) * 16, cos(b), sin(b), 0]; }), { count: 34, size: 18, form: 'burst', seed: p.n });
   q.spread = 30 + 130 * (1 - (1 - a) ** 3); if (a < .4) emitParts(s, q, t); RARE[p.kind]({ s, q, t, x: p.x, y: p.y, r: 62, a, e: min(1, a * 7, (1 - a) * 5), c: C.ink, c2: C.acc, n: p.n }); return true;

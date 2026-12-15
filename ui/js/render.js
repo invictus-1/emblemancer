@@ -31,7 +31,9 @@ function load(id) {
 }
 export const picture = id => load(id)?.img || null, pictureLoaded = id => load(id)?.done;
 
-function paint(ctx, f, b) { // canvas fill style for a box
+import { materialPaint, materialSVG } from './materials.js';
+function paint(ctx, f, b) {
+  if (f.t === 'material') return materialPaint(ctx, f, b); // canvas fill style for a box
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, h = b.y1 - b.y0;
   if (f.t === 'linear') { const a = rad(f.ang), l = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2, g = ctx.createLinearGradient(cx - Math.cos(a) * l, cy - Math.sin(a) * l, cx + Math.cos(a) * l, cy + Math.sin(a) * l); g.addColorStop(0, f.a); g.addColorStop(1, f.b); return g; }
   if (f.t === 'radial') { const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) / 2 || 1); g.addColorStop(0, f.a); g.addColorStop(1, f.b); return g; }
@@ -126,6 +128,7 @@ export function toSVG({ bg, box }) {
     if (f.t === 'none' || (o.k === 'line' && !o.closed)) fill = 'none';
     else if (f.t === 'linear') { const a = rad(f.ang), l = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2; defs += `<linearGradient id="f${i}" gradientUnits="userSpaceOnUse" x1="${N(cx - Math.cos(a) * l)}" y1="${N(cy - Math.sin(a) * l)}" x2="${N(cx + Math.cos(a) * l)}" y2="${N(cy + Math.sin(a) * l)}"><stop stop-color="${f.a}"/><stop offset="1" stop-color="${f.b}"/></linearGradient>`; fill = `url(#f${i})`; }
     else if (f.t === 'radial') { defs += `<radialGradient id="f${i}" gradientUnits="userSpaceOnUse" cx="${N(cx)}" cy="${N(cy)}" r="${N(Math.max(w, h) / 2)}"><stop stop-color="${f.a}"/><stop offset="1" stop-color="${f.b}"/></radialGradient>`; fill = `url(#f${i})`; }
+    else if (f.t === 'material') { defs += materialSVG(f, i); fill = 'url(#f' + i + ')'; }
     else if (f.t === 'pattern') { const p = PATTERNS[f.pat]; defs += `<pattern id="f${i}" patternUnits="userSpaceOnUse" width="${p.w}" height="${p.h}" patternTransform="rotate(${f.ang - 90}) scale(${N(f.size / 10)})"><rect width="${p.w}" height="${p.h}" fill="${f.b}"/><path d="${p.d}" fill="${f.a}"/></pattern>`; fill = `url(#f${i})`; }
     else if (f.t === 'img') { const q = f.box || [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2]; defs += `<clipPath id="c${i}"><path d="${d}" clip-rule="evenodd"/></clipPath>`; pic = `<g clip-path="url(#c${i})"><image href="${S.doc.imgs[f.img]}" x="${N(-(q[2] - q[0]) / 2)}" y="${N(-(q[3] - q[1]) / 2)}" width="${N(q[2] - q[0])}" height="${N(q[3] - q[1])}" preserveAspectRatio="none" transform="translate(${N((q[0] + q[2]) / 2)} ${N((q[1] + q[3]) / 2)}) scale(${f.fx ? -1 : 1} ${f.fy ? -1 : 1})"/></g>`; fill = 'none'; }
     const s = o.stroke, st = s.on && s.w > 0 ? ` stroke="${s.color}" stroke-width="${N(s.w)}" stroke-linejoin="round" stroke-linecap="${s.cap === 'flat' ? 'butt' : 'round'}"${s.dash ? ` stroke-dasharray="${N(s.w * s.dash / 25 + .01)} ${N(s.w * (1 + s.dash / 40))}"` : ''}` : '';

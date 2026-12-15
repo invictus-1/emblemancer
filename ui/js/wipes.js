@@ -15,6 +15,8 @@ const disc = (x, W) => r => { x.moveTo(W / 2 + r, 300); x.arc(W / 2, 300, max(0,
 const doors = a => ease(clamp((a < 1 ? a : 2 - a) * 1.15));
 
 export const WIPES = {
+  steam(s,x,W,a) { sweep(s,W,a,['#ffdd9d','#eb8382','#421d3c'],v => 19*cos(v*.04)+10*sin(v*.09),48); },
+  tesla(s,x,W,a) { sweep(s,W,a,['#ffffff','#52ffdf','#141654'],v => 36*abs(v/55%2-1),48,true); },
   venom(s, x, W, a) { // jaws snap shut
     const k = ease(a < 1 ? a : 2 - a), e = lerp(-170, 306, k), n = round(W / 70);
     for (const d of [0, 1]) { const Y = v => d ? H - v : v; if (e > 0) s.rect(-5, d ? Y(e) : -5, W + 10, e + 5, 1, '#063d1b'); s.line([-20, Y(e - 14), W + 20, Y(e - 14)], 26, 1, '#0b6b2e'); for (let i = 0; i <= n; i++) { const X = (i + d * .5) * W / n, big = [.3, .7].some(u => abs(i + d * .5 - round(n * u)) < .3), l = big ? 150 : 56; s.fill([X - W / n * .44, Y(e - 4), X + W / n * .44, Y(e - 4), X + 3, Y(e + l)], 1, '#f1ffe8'); if (big) s.dot(X + 3, Y(e + l + 8 + (a * 70) % 30), 7, 1, '#36f06c'); } }

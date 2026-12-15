@@ -5,10 +5,13 @@ import * as G from './geom.js';
 import { loadFont, FONTS } from './shapes.js';
 import { drawPage, toSVG, inkBox, STILL, pictureLoaded, bake } from './render.js';
 import { log, logStart, flushLog, tellDoing } from './log.js';
-import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, keepSettings, flushSettings } from './settings.js';
+import { kv, set, loadSettings, applyTheme, saveFile, showFolder, sound, NATIVE, discover, keepSettings, flushSettings } from './settings.js';
 import { initStage, fitSoon, readTheme, setTool, fitPage, toWorld, viewCentre, busy, redraw, calm } from './stage.js';
 import { h, btn, icon, initPanels, topBar, refresh, openMid, closePop, presetTiles, settingsPop, toggle, dropSelNode, nextMirror, warmTiles } from './panels.js';
-import { build } from './presets.js';
+import { openStudio } from './studio.js';
+import { living } from './living.js';
+import { collection } from './collection.js';
+import { build, CRESTS } from './presets.js';
 import { initStars, endHunt } from './stars.js';
 import { initWorld, world, play, nextPet } from './pets.js';
 import { choose, readPicture, pictureShape } from './import.js';
@@ -74,7 +77,7 @@ addEventListener('pagehide', () => save()); document.addEventListener('visibilit
 // ---------- documents ----------
 const fresh = (w, ht, name) => ({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, w, h: ht, bg: '#0b0f0c', objs: [], imgs: {}, t: Date.now() });
 function show(d) { endHunt(); closePop(); calm(); sessionStorage.setItem('open', d.id); S.doc = d; S.doc.imgs ||= {}; S.sel = []; S.tool = 'select'; S.nodeSel = null; document.body.classList.remove('home'); world(); M.resetHistory(); topBar({ home: goHome, export: exportPop }); refresh(); fitSoon(); redraw(); }
-function create(w, ht, name, f) { const d = fresh(w, ht, name); show(d); if (f) { const o = build(f); S.doc.objs.push(...o); commit(); refresh(); fitPage(); } else emit('changed'); sound('place'); }
+function create(w, ht, name, f) { const d = fresh(w, ht, name); show(d); if (f) { const key=Object.keys(CRESTS).find(k=>CRESTS[k].f===f); if(key) discover('crest/'+key); const o = build(f); S.doc.objs.push(...o); commit(); refresh(); fitPage(); } else emit('changed'); sound('place'); }
 async function open(id) { const t = await kv.get('doc/' + id); if (!t) return toast('That art could not be found.'); show(JSON.parse(t)); label('Saved'); }
 async function goHome() { if (busy()) return; if (!await saveAll()) return toast('Your art is not saved yet, so it stays open. Try again in a moment.'); await settled(1500); if (busy() || unsaved) return; sessionStorage.removeItem('open'); document.body.classList.add('home'); closePop(); redraw(); gallery(); world(); }
 
@@ -88,7 +91,7 @@ async function gallery() {
     ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { delete cards[m.id]; kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
     : [btn('Export', null, async () => { await open(m.id); exportPop(); }), btn('Copy', null, async () => { const d = JSON.parse(await kv.get('doc/' + m.id)); d.id = fresh(1, 1, '').id; d.name = m.name + ' copy'; d.t = Date.now(); delete d.live; await kv.put('doc/' + d.id, JSON.stringify(d)); put({ ...m, id: d.id, name: d.name, t: d.t }); }), btn('Delete', null, () => { m.gone = Date.now(); put(m); toast('Moved to Deleted art. You can put it back.'); }, 'bad')]));
   const nb = (n, w, t, cls) => h('button', { class: cls || '', onclick: () => create(w, t, 'New ' + n.toLowerCase()) }, n, h('small', 0, `${w} × ${t}`));
-  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; set.beforeCalm = null; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Settings and themes', 'gear', settingsPop)),
+  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; set.beforeCalm = null; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Collection','stuff',()=>collection((f,n)=>create(1000,1000,n,f))), btn('Settings and themes', 'gear', settingsPop)),
     ...(bin ? [] : [h('h2', { style: 'margin-top:0' }, 'Make something new'), h('div', { class: 'new' }, nb('Logo', 1000, 1000, 'main'), nb('Icon', 512, 512), nb('Wallpaper', 1920, 1080), nb('Thumbnail', 1280, 720), h('button', { onclick: pickFile }, 'Open a file', h('small', 0, 'SVG, PNG or JPG')))]),
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
@@ -109,13 +112,42 @@ async function makeBlob(x) {
   const jpg = x.kind === 'jpg'; return picture(x.trim ? inkBox() : pageBox(), x.size, { type: jpg ? 'image/jpeg' : 'image/png', quality: .95, back: jpg ? S.doc.bg || '#ffffff' : x.clear ? null : S.doc.bg, max: Math.max(1400, x.size) });
 }
 const writeExport = async x => saveFile(x.file, await makeBlob(x));
+const animateArt = () => living(clean(S.doc.name));
+on('studio', () => {
+  const original = S.doc;
+  let copying = false;
+  openStudio({
+    animate: animateArt,
+    async copy(v) {
+      if (copying) return;
+      copying = true;
+      if (!await saveAll() || original !== S.doc || unsaved) {
+        copying = false; return toast('Please wait until the original is saved.');
+      }
+      const d = fresh(original.w, original.h, original.name+' · '+v.name);
+      show({...d, objs:v.objs, imgs:M.clone(original.imgs), bg:original.bg});
+      emit('changed'); sound('place');
+    },
+    async display(on) {
+      const key = set.theme;
+      try {
+        if (on) {
+          const url = await picture(pageBox(),512,{type:'image/png',max:512}).then(asURL);
+          await kv.put('settings/banner'+key,JSON.stringify(url));
+        }
+        set.banners[key] = on; keepSettings();
+        toast(on ? 'Your emblem is ready in the Gallery scene.' : 'Scene emblem hidden.');
+      } catch(e) { toast('Could not save the scene emblem. '+e.message); }
+    }
+  });
+});
 function exportPop() {
   const o = { kind: 'jpg', size: 2048, clear: false, trim: false, ...(set.exp || {}), ...(S.doc.live || {}) }, pic = h('div', { class: 'pic' }), ctl = h('div', { class: 'ctl' }), file = () => `${clean(S.doc.name)}.${o.kind}`; let keep = !!S.doc.live, done = '';
   const draw = () => {
     const c = render(o, 440 * Math.min(2, devicePixelRatio)); c.style.width = c.width / Math.min(2, devicePixelRatio) + 'px'; pic.replaceChildren(c); const pick = (k, v, n) => h('button', { class: o[k] === v ? 'on' : '', onclick: () => { o[k] = v; done = ''; draw(); } }, n);
     ctl.replaceChildren(h('h3', { style: 'margin:0' }, 'Kind of file'), h('div', { class: 'grid g3' }, pick('kind', 'jpg', 'JPG'), pick('kind', 'png', 'PNG'), pick('kind', 'svg', 'SVG')), h('p', { class: 'quiet' }, { jpg: 'A normal picture. Works everywhere.', png: 'A sharp picture. Can be see-through.', svg: 'Vector art. Never gets blurry at any size.' }[o.kind]),
       ...(o.kind === 'svg' ? [] : [h('h3', { style: 'margin:0' }, 'Size'), h('div', { class: 'grid g4' }, pick('size', 512, '512'), pick('size', 1024, '1024'), pick('size', 2048, '2048'), pick('size', 4096, '4096'))]), ...(o.kind === 'jpg' ? [] : [toggle('See-through background', o.clear, v => { o.clear = v; draw(); })]), toggle('Cut off empty space', o.trim, v => { o.trim = v; draw(); }), ...(NATIVE ? [toggle('Keep this file updated while I edit', keep, v => { keep = v; if (!v) { delete S.doc.live; emit('changed'); } })] : []),
-      h('button', { class: 'main', style: 'min-height:48px', onclick: go }, icon('export'), `Export ${o.kind.toUpperCase()}`), btn('Copy picture', 'copy', async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': makeBlob({ ...o, kind: 'png' }) })]); done = 'Copied. You can paste it into another app.'; sound('save'); } catch { done = 'Copying did not work. Use Export instead.'; } draw(); }), ...(done ? [h('p', 0, done)] : []), ...(done && NATIVE && done[0] === 'S' ? [btn('Open the folder', 'open', () => showFolder(file()))] : []));
+      h('button', { class: 'main', style: 'min-height:48px', onclick: go }, icon('export'), `Export ${o.kind.toUpperCase()}`), btn('Animated GIF or video','play', animateArt), btn('Copy picture', 'copy', async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': makeBlob({ ...o, kind: 'png' }) })]); done = 'Copied. You can paste it into another app.'; sound('save'); } catch { done = 'Copying did not work. Use Export instead.'; } draw(); }), ...(done ? [h('p', 0, done)] : []), ...(done && NATIVE && done[0] === 'S' ? [btn('Open the folder', 'open', () => showFolder(file()))] : []));
   };
   const go = async () => { const d = S.doc, x = { kind: o.kind, size: o.size, clear: o.clear, trim: o.trim, file: file() }; set.exp = { kind: o.kind, size: o.size, clear: o.clear, trim: o.trim }; keepSettings(); try { const where = await writeExport(x); done = `Saved as ${x.file} in ${where}`; sound('save'); if (keep && NATIVE && S.doc === d) { d.live = x; emit('changed'); } } catch (e) { done = 'Export did not work: ' + e.message; } draw(); };
   openMid([h('h2', 0, 'Export'), h('p', { class: 'quiet' }, 'This is exactly how it will look. You can keep editing afterwards.'), h('div', { class: 'exp' }, pic, ctl)]); draw();

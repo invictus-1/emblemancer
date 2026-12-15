@@ -49,7 +49,7 @@ fn unescape(s: &str) -> String {
 }
 fn export_path(name: &str) -> Res<PathBuf> {
     let n = unescape(name);
-    let ext_ok = [".jpg", ".png", ".svg"].iter().any(|e| n.ends_with(e));
+    let ext_ok = [".jpg", ".png", ".svg", ".gif", ".webm"].iter().any(|e| n.ends_with(e));
     if !ext_ok || n.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c)) { return Err("that name cannot be used".into()); }
     Ok(exports().join(n))
 }
@@ -240,5 +240,5 @@ mod tests {
     #[test]
     fn keys() { assert!(key_path("doc/abc1").is_ok()); for k in ["doc/../x", "doc/a.b", "bad/abc", "doc/", "doc\\x"] { assert!(key_path(k).is_err(), "{k}"); } }
     #[test]
-    fn names() { assert!(export_path("My%20Clan.png").unwrap().ends_with("My Clan.png")); for k in ["..%2Fx.png", "a.exe", "C%3A%5Cx.png"] { assert!(export_path(k).is_err(), "{k}"); } }
+    fn names() { for k in ["Loop.gif", "Loop.webm"] { assert!(export_path(k).unwrap().ends_with(k)); } assert!(export_path("My%20Clan.png").unwrap().ends_with("My Clan.png")); for k in ["..%2Fx.png", "a.exe", "C%3A%5Cx.png"] { assert!(export_path(k).is_err(), "{k}"); } }
 }

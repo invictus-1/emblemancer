@@ -3,6 +3,9 @@ import { hash, circ, F, fig, bat, spider, SIGN } from './rare.js';
 import { sinkOn } from './parts.js';
 import { TOYS } from './toys.js';
 import { set, sound, keepSettings, THEMES } from './settings.js';
+import { discover, kv } from './settings.js';
+import { secrets, populate, dress, tint, routes } from './friends.js';
+import { toast } from './model.js';
 import { log } from './log.js';
 const TAU = Math.PI * 2, { sin, cos, floor, min, max, abs, hypot, PI, atan2, random } = Math, lerp = (a, b, t) => a + (b - a) * t, any = l => l[floor(random() * l.length)], INK = '#000000', WHITE = '#ffffff', GOLD = '#ffd21f';
 const home = document.getElementById('home'), isHome = () => document.body.classList.contains('home');
@@ -26,13 +29,48 @@ function startWorker() { // if it ever stops, it starts again on two new canvase
 }
 export function initWorld() {
   startWorker();
+  document.getElementById('landmark').onclick = explore;
   new MutationObserver(wake).observe(document.getElementById('stars'), { attributes: true, attributeFilter: ['hidden'] });
   let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(world, 200); }); document.addEventListener('visibilitychange', wake);
-  home.addEventListener('click', e => { if (set.world && set.motion && !e.target.closest('button, .card, input, a')) { const b = home.getBoundingClientRect(); w?.postMessage({ poke: [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height] }); sound('tick'); } });
+  home.addEventListener('click', e => { if (set.world && set.motion && !e.target.closest('button, .card, input, a')) { const b = home.getBoundingClientRect(), [,x,y] = secrets[set.theme];
+    if (document.body.classList.contains('play') && (hypot(e.clientX-x*b.width,e.clientY-y*b.height/600)<b.height*.16 ||
+      (set.theme==='ember' && hypot(e.clientX-.35*b.width,e.clientY-.85*b.height)<b.height*.12) ||
+      (set.theme==='storm' && abs(e.clientY-.61*b.height)<b.height*.05))) return explore();
+    w?.postMessage({ poke: [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height] }); sound('tick'); } });
+}
+let bannerTask = 0;
+async function banner(on) {
+  const tag = ++bannerTask, k = set.theme, el = document.getElementById('banner');
+  el.hidden = true;
+  if (!on || !set.banners[k]) return;
+  try {
+    const url = JSON.parse(await kv.get('settings/banner'+k));
+    if (tag !== bannerTask || !url?.startsWith('data:image/png')) return;
+    el.firstChild.src = url;
+    el.className = k; el.hidden = false;
+  } catch { toast('Could not load the scene emblem.'); }
+}
+export function explore() {
+  const key = set.theme, [,x,y,name] = secrets[key];
+  discover('secret/'+key); discover('pet/'+key+'/3');
+  if (key==='storm') { set.route = ((set.route||0)+1)%routes.length; keepSettings(); }
+  if (set.world && set.motion) {
+    w?.postMessage({action:key, route:set.route, poke:[x,y/600]});
+    if (!set.pin && (!set.playPetsOnly || document.body.classList.contains('play'))) {
+      adopt(false,key+'/3');
+      if (pets[0]) { pets[0].X = x*innerWidth; pets[0].Y = y*innerHeight/600 + home.scrollTop; pets[0].size=0; }
+      wake();
+    }
+  }
+  sound(key==='blood'?'save':'fuse');
+  toast((key==='storm'?'Next stop is '+routes[set.route]+'. ':'')+name+' is in Collection!');
 }
 export function world() { // call when the Gallery opens or closes, and after a settings change
-  const on = isHome() && set.world; if (!on) { document.body.classList.remove('alive', 'play'); w?.postMessage({ hide: 1 }); clear(); return; }
-  const h = min(innerHeight, set.fast ? 480 : 800), t = THEMES[set.theme]; w?.postMessage({ show: { theme: set.theme, C: { ink: t[5], acc: t[7] }, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h), live: set.motion, fast: set.fast } }); if (theme !== set.theme || !pets.length || !set.motion || (set.playPetsOnly && !document.body.classList.contains('play'))) adopt();
+  const on = isHome() && set.world;
+  banner(on);
+  document.getElementById('landmark').textContent = secrets[set.theme][0];
+  if (!on) { document.body.classList.remove('alive', 'play'); w?.postMessage({ hide: 1 }); clear(); return; }
+  const h = min(innerHeight, set.fast ? 480 : 800), t = THEMES[set.theme]; w?.postMessage({ show: { theme: set.theme, route:set.route, C: { ink: t[5], acc: t[7] }, w: Math.round(h * innerWidth / innerHeight), h: Math.round(h), live: set.motion, fast: set.fast } }); if (theme !== set.theme || !pets.length || !set.motion || (set.playPetsOnly && !document.body.classList.contains('play'))) adopt();
   else for (const p of pets) {
     const D = set.fast ? 1 : min(1.5, devicePixelRatio);
     if (p.D !== D) { p.D = D; p.x.canvas.width = p.x.canvas.height = R * 2 * D; }
@@ -78,15 +116,33 @@ const PETS = {
   tomb: [['Temple cat', 'hop', (s, p) => { const k = p.k, c = '#6a5c94', g = '#ffc83a', q = []; for (let i = 0; i < 9; i++) q.push(-k * (12 + i * 2.6), 24 - i * 4 + sin(p.t * 2.6 + i * .6) * i * .8); s.line(q, 6, 1, c); s.shape('M-3.200 5C-4 0 -2 -4 0 -4C2 -4 3.600 0 3.400 5Z', 0, 8, 4.1, p.go ? k * .5 : 0, 1, c, 0, 1, 1); s.dot(k * 4, -15, 11.5, 1, c); for (const d of [-7, 7]) { s.fill([k * 4 + d - 5, -20, k * 4 + d * 1.35, -36, k * 4 + d + 5, -21], 1, c); s.dot(k * 4 + d * 1.2, -24, 1.8, 1, g); if (p.g) s.line([k * 4 + d * .65 - 3, -15, k * 4 + d * .65, -18, k * 4 + d * .65 + 3, -15], 2, 1, '#35e0b0'); else { s.shape(circ(5), k * 4 + d * .65, -16, .75, 0, 1, '#35e0b0', 0, 1, sin(p.t * .9) > .97 ? .1 : 1); dots(s, k * 4 + d * .65, -16, 1.3); } } s.line([k * 2 - 8, -5, k * 2, -2, k * 2 + 8, -5], 4.4, 1, g); s.dot(k * 2, 1, 3, 1, '#35e0b0'); for (const d of [-6, 5]) s.shape(circ(5), d + k * 4, 26, 1, 0, 1, c, 0, 1.2, .6); }]],
 };
 for (const k in TOYS) PETS[k].push(...TOYS[k]); // three for every theme
+populate(PETS);
 export const petList = PETS;
+export function pickPet(id) {
+  set.pin = id; keepSettings();
+  if (id) discover('pet/'+id);
+  clear(); world();
+  if (id && !(set.world && set.motion)) toast('Saved. Your friend will visit when scenes and movement are on.');
+}
 const R = 110, HIT = 35; let pets = [], theme = '', at = -1, loop = 0, lastT = 0;
 const clear = () => { pets.forEach(p => p.el.remove()); pets = []; theme = ''; };
-function adopt(next) { // only one is there at a time. After a while it leaves and the next one comes
-  const n = PETS[set.theme].length; at = next && theme === set.theme ? (at + 1) % n : floor(random() * n); clear(); if (!set.motion || (set.playPetsOnly && !document.body.classList.contains('play'))) return; theme = set.theme; const [name, way, draw, does, hat] = PETS[theme][at];
+function adopt(next, chosen = set.pin) { // only one is there at a time. After a while it leaves and the next one comes
+  const n = set.book['secret/'+set.theme] ? 4 : 3;
+  const [key,index] = chosen ? chosen.split('/') : [set.theme,next && theme===set.theme ? (at+1)%n : floor(random()*n)];
+  at = +index;
+  clear();
+  if (!set.motion || (set.playPetsOnly && !document.body.classList.contains('play'))) return;
+  theme = set.theme;
+  const id = key+'/'+at, outfit = set.outfits[id] || {};
+  const [species,way,draw,does,hat] = PETS[key][at], name = outfit.name || species;
+  discover('pet/'+id);
+  document.getElementById('nextpet').textContent = set.pin ? 'Resume rotation' : 'Call the next one';
   const D = set.fast ? 1 : min(1.5, devicePixelRatio), c = document.createElement('canvas'), el = document.createElement('button'); c.width = c.height = R * 2 * D; el.className = 'pet'; el.tabIndex = document.body.classList.contains('play') ? 0 : -1; el.title = `${name}. Click to ${does || (way === 'snake' ? 'surprise it' : 'pet it')}!`; el.setAttribute('aria-label', el.title); el.append(c); home.append(el);
-  const p = { name, way, draw, hat, first: at === 0, el, x: c.getContext('2d'), D, X: random() < .5 ? -60 : innerWidth + 60, Y: 120 + random() * 200 + home.scrollTop, k: 1, a: 0, t: random() * 50, wait: 0, glad: 0, hearts: [], go: null, fell: 0, life: 45 + random() * 25, size: way === 'sit' ? 0 : 1, bye: false }; if (way === 'sit') [p.X, p.Y] = spot(p); el.addEventListener('click', e => { e.stopPropagation(); if (!p.bye) love(p); }); pets = [p];
+  c.style.filter = tint(outfit);
+  if (outfit.name) { const label = document.createElement('span'); label.textContent = name; el.append(label); }
+  const p = { key, outfit, name, way, draw, hat, first: at === 0, el, x: c.getContext('2d'), D, X: random() < .5 ? -60 : innerWidth + 60, Y: 120 + random() * 200 + home.scrollTop, k: 1, a: 0, t: random() * 50, wait: 0, glad: 0, hearts: [], go: null, fell: 0, life: 45 + random() * 25, size: way === 'sit' ? 0 : 1, bye: false }; if (way === 'sit') [p.X, p.Y] = spot(p); el.addEventListener('click', e => { e.stopPropagation(); if (!p.bye) love(p); }); pets = [p];
 }
-export function nextPet() { if (pets[0]) pets[0].bye = true; wake(); }
+export function nextPet() { if (set.pin) return pickPet(''); if (pets[0]) pets[0].bye = true; wake(); }
 function love(p) {
   const n = (set.pets ||= {})[theme] = (set.pets[theme] || 0) + 1, big = n % 10 === 0; keepSettings(); sound(big ? 'fuse' : 'pet'); p.glad = 1; p.life = max(p.life, 12); if (p.way !== 'sit' || big) for (let i = 0; i < (big ? 9 : 1); i++) p.hearts.push({ a: -i * .07, x: i ? (random() - .5) * 90 : 0, s: .8 + random() * .5 }); if (p.hearts.length > 30) p.hearts.splice(0, 9);
   if (p.way === 'snake') { if (!p.fell) { p.go = null; p.fell = 1; p.vy = -260; } } else if (p.go?.n < 1) p.wait = 1.5; tally(); if (n === 10) document.dispatchEvent(new Event('crown'));
@@ -98,7 +154,7 @@ function spot(p) {
   const l = play ? [] : [...home.querySelectorAll('#shelf button, .card')].map(e => e.getBoundingClientRect()).filter(b => b.width && b.top > 62 && b.top < H - 10 && b.left >= 0 && b.right <= W); if (!l.length) return [lerp(60, W - 60, random()), y0 + (p.way === 'fly' && random() < .6 ? lerp(120, H - 160, random()) : H - 34)]; const b = any(l); return [lerp(b.left + 26, max(b.left + 27, b.right - 26), random()), b.top + y0 - 27];
 }
 function step(p, dt) {
-  p.t += dt; p.glad = max(0, p.glad - dt / (p.way === 'sit' || p.way === 'walk' ? 2.6 : 1.8)); if (p.bye) { p.size -= dt * 3; if (p.size <= 0) adopt(true); return; } p.size = min(1, p.size + dt * 2.5); if ((p.life -= dt) < 0 && !p.go && !p.fell && !p.glad && !p.hearts.length) { p.bye = true; return; } if (p.way === 'walk') p.Y = home.scrollTop + home.clientHeight - 34;
+  p.t += dt; p.glad = max(0, p.glad - dt / (p.way === 'sit' || p.way === 'walk' ? 2.6 : 1.8)); if (p.bye) { p.size -= dt * 3; if (p.size <= 0) adopt(true); return; } p.size = min(1, p.size + dt * 2.5); if (!set.pin && (p.life -= dt) < 0 && !p.go && !p.fell && !p.glad && !p.hearts.length) { p.bye = true; return; } if (p.way === 'walk') p.Y = home.scrollTop + home.clientHeight - 34;
   if (p.fell) { // snakes drop to the bottom, see stars, then slither on
     const floorY = home.scrollTop + home.clientHeight - 30; if (p.fell === 1) { p.vy += 1500 * dt; p.Y += p.vy * dt; if (p.Y >= floorY) { p.Y = floorY; if (p.vy > 320) p.vy *= -.35; else { p.fell = 2; p.wait = 2.6; } } } else if ((p.wait -= dt) < 0) { p.fell = 0; p.wait = 0; } return;
   }
@@ -109,7 +165,8 @@ function step(p, dt) {
 }
 function paint(p) {
   const g = p.x, al = 1; g.setTransform(p.D, 0, 0, p.D, 0, 0); g.clearRect(0, 0, R * 2, R * 2); g.translate(R, R); if (p.size < 1) { const z = max(.01, p.size * (1.35 - .35 * p.size)); g.translate(0, 28); g.scale(z, z); g.translate(0, -28); } sinkOn(g, s => {
-    if (p.way === 'hang') { s.line([0, -R, 0, -8], 1.4, .8, '#e8c8cc'); } p.draw(s, { t: p.t, go: !!p.go || p.fell === 1, k: p.k, a: p.fell === 1 ? PI / 2 : p.a, g: p.glad ? 1 - p.glad : 0, fell: p.fell === 2 }); if ((set.pets?.[theme] || 0) >= 10) if (p.hat) { if (!p.glad) fig(s, F.crown, p.hat[0] * p.k, p.hat[1], 1.9, 0, 1, GOLD, GOLD); } else if (p.first || p.way === 'snake') { const hx = { ember: 18, storm: 14, meadow: 12, tomb: 4 }[theme] * p.k || 0, hy = { slime: -22, terminal: -14, forest: -30, necro: -30, ember: -36, blood: -24, ocean: -35, meadow: -46, storm: -30, clock: -32, ice: -33, arcade: -24, space: -34, tomb: -38 }[theme]; if (p.way !== 'snake') fig(s, F.crown, hx, hy, 2.2, 0, 1, GOLD, GOLD); else if (!p.go && !p.fell) fig(s, F.crown, 0, -53, 2, 0, 1, GOLD, GOLD); }
+    if (p.way === 'hang') { s.line([0, -R, 0, -8], 1.4, .8, '#e8c8cc'); } p.draw(s, { t: p.t, go: !!p.go || p.fell === 1, k: p.k, a: p.fell === 1 ? PI / 2 : p.a, g: p.glad ? 1 - p.glad : 0, fell: p.fell === 2 }); dress(s,p.outfit,p.hat,p.k);
+    if (!p.outfit.hat && (set.pets?.[theme] || 0) >= 10) if (p.hat) { if (!p.glad) fig(s, F.crown, p.hat[0] * p.k, p.hat[1], 1.9, 0, 1, GOLD, GOLD); } else if (p.first || p.way === 'snake') { const hx = { ember: 18, storm: 14, meadow: 12, tomb: 4 }[p.key] * p.k || 0, hy = { slime: -22, terminal: -14, forest: -30, necro: -30, ember: -36, blood: -24, ocean: -35, meadow: -46, storm: -30, clock: -32, ice: -33, arcade: -24, space: -34, tomb: -38 }[p.key]; if (p.way !== 'snake') fig(s, F.crown, hx, hy, 2.2, 0, 1, GOLD, GOLD); else if (!p.go && !p.fell) fig(s, F.crown, 0, -53, 2, 0, 1, GOLD, GOLD); }
     p.hearts = p.hearts.filter(h => h.a < 1); for (const h of p.hearts) if (h.a > 0) s.shape(SIGN.heart, h.x + sin(h.a * 9) * 6, -30 - h.a * 66, 2.4 * h.s * min(1, h.a * 6), sin(h.a * 8) * .2, min(1, (1 - h.a) * 3), heartC(), 0, 1, 1);
   }, al); p.el.style.transform = `translate(${p.X - HIT}px, ${p.Y - HIT}px)`;
 }

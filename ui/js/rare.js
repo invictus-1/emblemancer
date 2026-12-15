@@ -100,6 +100,23 @@ export const RARE = {
 
 // ---------- secret ones: both kinds have to be mixed together ----------
 export const COMBOS = [
+  { k: ['flames', 'crystals'], name: 'Steam bloom', f: ({ s, x, y, r, a, e, t }) => {
+    for (let i = 0; i < 7; i++) {
+      const u = (a + i / 7) % 1, X = x + r * (.45 * sin(t * 3 + i) + i / 7 - .5), Y = y + r * (.5 - u * 2);
+      s.soft(X, Y, r * (.6 + u), e * sin(PI * u) * .75, '#dbf8ff');
+      s.ring(X, Y, r * u * .45, r * .024, e * (1 - u), '#afdcff');
+    }
+    for (let i = -2; i <= 2; i++) s.shape(SIGN.gem, x + r * .3 * i, y + r * .56, r * .055, i * .31, e, i % 2 ? '#ff973a' : '#85ebff', 0, 1, 1.8);
+  } },
+  { k: ['lightning', 'chains'], name: 'Electrical storm', f: ({ s, x, y, r, e, t, n }) => {
+    s.soft(x, y, r * 1.8, e * .6, '#6734ff');
+    for (let i = 0; i < 6; i++) {
+      const a = t + i * TAU / 6, X = x + r * cos(a), Y = y + r * sin(a);
+      s.ring(X, Y, r * .15, r * .06, e, '#b5faff');
+      bolt(s, x, y, X, Y, r * .026, e, WHITE, '#49efff', t, n + i);
+    }
+    s.shape(BOLT, x, y, r * .1, 0, e, GOLD, 0, 1, 1);
+  } },
   { k: ['lightning', 'wind'], name: 'Storm King', f: ({ s, x, y, r, e, c, c2, t, n }) => { for (let i = 0; i < 3; i++) bolt(s, x + (i - 1) * r * .5, y - r * .2, x + (i - 1) * r * .75 + (hash(floor(t * 5), i) - .5) * r, y + r * 1.3, r * .04, e * (hash(floor(t * 8) + i, n) < .6 ? 1 : .15), WHITE, c2, t, n + i); fig(s, F.cloud, x, y - r * .5, r * .27, 0, e, c, c2); for (const d of [-1, 1]) s.fill([x + d * r * .6, y - r * .85, x + d * r * .15, y - r * .55, x + d * r * .5, y - r * .5], e, INK); s.line([x - r * .35, y - r * .25, x - r * .12, y - r * .34, x + r * .12, y - r * .25, x + r * .35, y - r * .34], r * .07, e, INK); } },
   { k: ['flames', 'occult'], name: 'Demon Summoned', f: ({ s, x, y, r, a, e, c, c2, t }) => { const u = min(1, a * 2.5), Y = y + r * .9; s.shape(circ(5) + circ(4.3), x, Y, r * .27, 0, e, c2, .35, 1, .3); for (let i = 0; i < 9; i++) s.shape(FLAME, x + (i - 4) * r * .3, Y - r * .2, r * .07 * (1 + .4 * sin(t * 9 + i * 2)), 0, e, i % 2 ? c : HOT, 0, 1, 1.3); s.soft(x, y, r * 1.7, e * .4, RED); fig(s, F.demon, x, Y - u * r * 1.2, r * .22 * u, sin(t * 2) * .06, e, c2, c); } },
   { k: ['eyes', 'occult'], name: 'The All-Seeing Eye', f: ({ s, x, y, r, a, e, c, c2, t }) => { for (let i = 0; i < 18; i++) { const b = i * TAU / 18 + t * .3; s.line([x + cos(b) * r * 1.15, y + sin(b) * r * 1.15, x + cos(b) * r * (i % 2 ? 1.45 : 1.8), y + sin(b) * r * (i % 2 ? 1.45 : 1.8)], r * .06, e, c); } s.shape(ngon(3, 1), x, y, r * .25, 0, e, '#07100a', 0, 1, 1); s.shape(ngon(3, 1), x, y, r * .25, 0, e, c2, .4, 1, 1); eye(s, x, y + r * .12, r * .5, min(1, a * 4, (1 - a) * 4), e, WHITE, c, sin(t * 2)); } },
@@ -119,4 +136,9 @@ export const COMBOS = [
   { k: ['boom', 'stars'], name: 'Meteor Strike', f: ({ s, x, y, r, a, c, c2, t, n }) => { if (a < .5) { const k = a * 2, X = x + (1 - k) * r * 2, Y = y - (1 - k) * r * 2; for (let i = 0; i < 9; i++) s.soft(X + i * r * .17, Y - i * r * .17, r * .4 * (1 - i / 10), .7, i % 2 ? HOT : c); s.shape(ngon(7, 1, 5), X, Y, r * .07, t * 5, 1, '#6b5a4a', 0, 1, 1); return; } const k = (a - .5) * 2, z = 1 - (1 - k) ** 3; s.soft(x, y, r * 3 * (1 - k), 1 - k, WHITE); burst(s, x, y, r * z, r * 1.8 * z, 24, r * .07, 1 - k, HOT, n); for (const m of [1, .65]) s.ring(x, y, r * 1.8 * z * m, r * .12 * (1 - k), 1 - k, m === 1 ? c : c2); } },
   { k: ['bubbles', 'maws'], name: 'Shark Attack', f: ({ s, x, y, r, a, e, c, c2, t }) => { const X = x + (a - .5) * r * 2; for (let i = 0; i < 6; i++) s.ring(X - r * (1.1 + i * .16), y + sin(t * 4 + i * 2) * r * .4, r * .07 * (1 + i % 3), r * .025, e, c2); s.shape('M-5 -3.500L-3.400 -.6C-1.600 -2 -.8 -2 -.4 -2.200L-.6 -4.600C.6 -4.200 1.400 -3.200 1.800 -2.200C3.400 -1.900 4.600 -1 5.200 0L3 .6L4.600 1.600C3 2.500 1.200 2.500 .4 2.300L-.8 4.200L-1.400 2C-2.400 1.700 -3 1.200 -3.500 .8L-5 3Z', X, y, r * .28, sin(t * 5) * .06, e, c, 0, 1, 1); s.shape('M3.400 .5L3.700 1.200L4 .3L4.400 1L4.700 .1Z', X, y, r * .28, sin(t * 5) * .06, e, WHITE, 0, 1, 1); s.dot(X + r * .8, y - r * .24, r * .08, e, RED); } },
 ];
-export const comboFor = kinds => COMBOS.filter(q => q.k.every(k => kinds.includes(k)));
+// A familiar pair can still produce its original surprise.
+const alternatePairs = { 'Steam bloom':['flames','snow'], 'Electrical storm':['lightning','gears'] };
+export const comboFor = kinds => {
+  const has = k => kinds.includes(k);
+  return COMBOS.filter(q => q.k.every(has) || alternatePairs[q.name]?.every(has));
+};

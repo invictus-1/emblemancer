@@ -32,6 +32,18 @@ const ring = (size, color, hole = 95) => m('circle', 500, 500, size, size, color
 const wings = (kind, y, color) => pair(d => m(kind, 500 + d * 257, y, 350, 338, color, {}, { mx: d < 0 }));
 const gold = ['#fff2ab', '#d08124'], frost = ['#f6ffff', '#56cafa'], night = '#0e1126';
 export const CRESTS = {
+  steam: { name: 'Boiler Rose', f: () => [
+    m('gear',500,500,780,780,['#feb268','#732e42'],{},edge('#ffd799',12)),
+    m('circle',500,500,575,575,['#552138','#190f2a'],{},edge('#ff9d74',18)),
+    m('flower',500,500,460,460,['#ffdaa1','#f15d8d'],{},glow('#fa4379',31)),
+    m('drop',500,481,190,265,['#fffffb','#75fff0'],{},edge('#3d1644',15))
+  ] },
+  tesla: { name: 'Sky Dynamo', f: () => [
+    m('shield',500,500,680,800,['#3542b1','#070c27'],{},edge('#87fffc',20)),
+    m('sun',500,483,520,520,['#62ffea','#4365f8'],{},glow('#5275ff',37)),
+    m('circle',500,483,360,360,'#111549',{},edge('#69fff2',12)),
+    m('bolt',500,484,280,526,['#fffad2','#49fff8'],{},glow('#41ffee',30))
+  ] },
   venom: { name: 'Viper King', f: () => [
     m('shield', 500, 504, 655, 795, ['#104428', '#04170c'], { top: 45, horn: 32 }, edge(G1, 20)),
     m('horns', 500, 368, 764, 402, [LIME, G2], { thick: 58 }),

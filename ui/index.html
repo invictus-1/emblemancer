@@ -6,12 +6,13 @@
 <title>Emblemancer</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="studio.css">
 <script src="vendor/pathkit.js" defer></script>
 <script src="vendor/opentype.min.js" defer></script>
 <script src="js/main.js" type="module"></script>
 </head>
 <body class="home">
-<div id="home"><canvas id="world"></canvas><div id="shelf"></div></div>
+<div id="home"><canvas id="world"></canvas><div id="banner" hidden><img alt=""></div><div id="shelf"></div></div>
 <div id="app">
   <header id="top"></header>
   <div id="opts"></div>
@@ -22,7 +23,7 @@
 </div>
 <div id="pop" hidden></div>
 <div id="stars" hidden></div>
-<div id="playbar"><span id="tally"></span><button id="hunt" aria-pressed="false">Find stars</button><button id="nextpet">Call the next one</button><button id="unplay" class="main">Back to the Gallery</button></div>
+<div id="playbar"><span id="tally"></span><button id="hunt" aria-pressed="false">Find stars</button><button id="landmark">Explore</button><button id="nextpet">Call the next one</button><button id="unplay" class="main">Back to the Gallery</button></div>
 <div id="toast" role="status"></div>
 <canvas id="wipe" hidden></canvas>
 </body>

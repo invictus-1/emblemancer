@@ -30,7 +30,7 @@ export async function saveFile(name, blob) { // returns where it went
 export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(name || ''), { method: 'POST' });
 
 // ---------- settings ----------
-export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, transitions: true, pets: {} };
+export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, transitions: true, pets: {}, favorites: [], book: {}, outfits: {}, recipes: [], banners: {} };
 export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } if (set.tune === 'mine') await loadSong(); }
 export const loadSong = async () => { try { const q = JSON.parse(await kv.get('settings/song') || 'null'); if (q?.parts?.length) setOwn(q); } catch { /* then there is no song yet */ } };
 let t, writing = Promise.resolve();
@@ -50,7 +50,17 @@ export function flushSettings() {
 
 // ---------- themes ----------
 // order: chrome, panel, raised, line, text, quiet text, accent, text on accent, stage, checks
+export function discover(key) {
+  if (set.book[key]) return false;
+  set.book[key] = true;
+  keepSettings();
+  return true;
+}
+export const portals = { steam: 'Steam bloom', tesla: 'Electrical storm' };
+export const unlocked = ([k]) => !portals[k] || set.book['mix/' + portals[k]] || set.theme === k;
 export const THEMES = {
+  steam: ['Steam Gardens', '#120c18', '#201428', '#392137', '#754454', '#fff5e9', '#e3b6b1', '#ffad75', '#2b0c19', '#100711', '#291322', '#361929'],
+  tesla: ['Tesla Isles', '#060c1c', '#0c1831', '#172a48', '#31527c', '#edfaff', '#9bbde4', '#52ffdf', '#041727', '#030716', '#101e35', '#152644'],
   venom: ['Venom', '#080b09', '#0e1310', '#1a231d', '#2b3a30', '#e8f6ec', '#9ab3a2', '#36f06c', '#021408', '#040605', '#111713', '#171f1a'],
   slime: ['Slime', '#0a0c06', '#11150a', '#1e2512', '#36421f', '#f3fbe0', '#aab98a', '#b5f51d', '#121a00', '#050702', '#14180c', '#1b2111'],
   terminal: ['Hacker', '#000000', '#020a04', '#06190b', '#0d4a1d', '#5dff85', '#2cb954', '#00ff41', '#001a06', '#000000', '#04100a', '#071910'],

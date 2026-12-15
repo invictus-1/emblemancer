@@ -100,7 +100,7 @@ export default async function () {
   // themes, pets and button shows
   {
   const { THEMES, set } = await import('/js/settings.js'), { WORLDS, POKE, poke } = await import('/js/worlds.js'), { WIPES } = await import('/js/wipes.js'), { petList } = await import('/js/pets.js'), { sinkOn } = await import('/js/parts.js'), { acts, animate, burst } = await import('/js/flair.js'), W = 1067, cv = new OffscreenCanvas(W, 600), g = cv.getContext('2d', { willReadFrequently: true }), bad = [], solid = () => { const d = g.getImageData(0, 0, W, 600).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return false; return true; };
-  for (const k in THEMES) { if (!WORLDS[k] || !WIPES[k] || !POKE[k] || !petList[k]) { bad.push(k); continue; } try { const [a, b] = WORLDS[k](W); g.clearRect(0, 0, W, 600); sinkOn(g, s => { a(s, g); for (let t = 0; t < 90; t += 3.7) b(s, g, t); for (const kind of POKE[k]) for (let t = 0; t < 2.4; t += .4) poke(s, { x: 300, y: 300, t0: 0, kind, n: 5 }, t, { ink: '#ffffff', acc: '#36f06c' }); for (let t = 0; t < 20; t += 1.3) for (const q of petList[k]) for (const go of [true, false]) q[2](s, { t, go, k: 1, a: t, g: go ? 0 : t % 1, fell: t > 15 }); }); for (const w of [800, W]) { g.clearRect(0, 0, W, 600); if (w < W) g.fillRect(w, 0, W, 600); sinkOn(g, s => WIPES[k](s, g, w, 1, 3)); if (!solid()) bad.push(k + ' change-over has gaps'); } } catch (e) { bad.push(k + ' ' + e.message); } } ok('every theme has a scene, change-over and three things to play with', !bad.length && Object.values(petList).every(l => l.length === 3) && Object.keys(THEMES).length === 15, bad.slice(0, 3));
+  for (const k in THEMES) { if (!WORLDS[k] || !WIPES[k] || !POKE[k] || !petList[k]) { bad.push(k); continue; } try { const [a, b] = WORLDS[k](W); g.clearRect(0, 0, W, 600); sinkOn(g, s => { a(s, g); for (let t = 0; t < 90; t += 3.7) b(s, g, t); for (const kind of POKE[k]) for (let t = 0; t < 2.4; t += .4) poke(s, { x: 300, y: 300, t0: 0, kind, n: 5 }, t, { ink: '#ffffff', acc: '#36f06c' }); for (let t = 0; t < 20; t += 1.3) for (const q of petList[k]) for (const go of [true, false]) q[2](s, { t, go, k: 1, a: t, g: go ? 0 : t % 1, fell: t > 15 }); }); for (const w of [800, W]) { g.clearRect(0, 0, W, 600); if (w < W) g.fillRect(w, 0, W, 600); sinkOn(g, s => WIPES[k](s, g, w, 1, 3)); if (!solid()) bad.push(k + ' change-over has gaps'); } } catch (e) { bad.push(k + ' ' + e.message); } } ok('every theme has a scene, change-over and four friends', !bad.length && Object.values(petList).every(l => l.length === 4) && Object.keys(THEMES).length === 17, bad.slice(0, 3));
   const no = []; for (const b of document.querySelectorAll('#rail svg.i, #top svg.i')) { const n = b.dataset.i; if (acts[n]?.length !== 3) no.push(n); for (let i = 0; i < 6; i++) animate(b, n); if (acts[n]?.flat().some(q => q[0] !== '' && q[0] !== '*' && !b.children[q[0]])) no.push(n + ' stroke'); } ok('three animations for every tool', !no.length, no);
   for (const k of Object.keys(KINDS)) burst(document.querySelector('#rail button'), [k], '#ffffff', '#36f06c'); ok('button bursts never pile up', document.querySelectorAll('.burst').length <= 3); await until(() => !document.querySelector('.burst')); ok('button bursts clean up', !document.querySelector('.burst'));
   }
@@ -142,7 +142,7 @@ export default async function () {
   for (const k of K.filter(k => SHAPES[k].g)) { const b = G.bounds(SHAPES[k].g(defaults(k))), r = (b.x1 - b.x0) / (b.y1 - b.y0) / SHAPES[k].ar; if (!(r > .88 && r < 1.14)) bad.push(k + ' ' + r.toFixed(2)); } ok('new shapes start in their natural proportions', !bad.length, bad);
   bad.length = 0; for (const k of K) { const p = defaults(k); for (let t = 0; t < 4; t++) { for (const [n, q] of Object.entries(SHAPES[k].p)) { const v = q.min + (q.max - q.min) * ((Math.sin(t * 91.7 + n.length * 13.3 + n.charCodeAt(0)) + 1) / 2); p[n] = q.step >= 1 || q.unit ? Math.round(v / q.step) * q.step : Math.round(v / q.step) * q.step; } try { const c = SHAPES[k].f(300, 300 / (SHAPES[k].ar || 1), p); if (!c.length || !c.every(c => c.n.every(n => n.every(isFinite)))) bad.push(k + JSON.stringify(p)); } catch (e) { bad.push(k + e.message); } } } ok('mixed sliders never break a shape', !bad.length, bad);
   clear(); const o = put('skull', { x: 500, y: 500, w: 270, h: 300, p: { eyes: 120 } }); M.select([o.id]); S.tab = 'shape'; M.emit('sel'); await until(() => document.querySelector('#props .versions [aria-label="Skull"].on')); const b = n => document.querySelector(`#props .versions [aria-label="${n}"]`); ok('versions are in the Shape tab', document.querySelectorAll('#props .versions button').length === 3 && b('Skull').classList.contains('on')); b('Damaged skull').click(); await until(() => b('Damaged skull')?.classList.contains('on')); const q = S.doc.objs[0]; ok('another version, same place and sliders', q.k === 'skullBroken' && q.p.eyes === 120 && q.p.cracks === 4 && near(q.x, 500, .01) && near(q.w * q.h, 81000, 1) && !!b('Damaged skull')?.classList.contains('on'), JSON.stringify([q.k, q.p, q.x, q.w * q.h])); b('Skull').click(); ok('and back again', S.doc.objs[0].k === 'skull' && S.doc.objs[0].p.eyes === 120); M.undo(); M.undo(); ok('undo of another version', S.doc.objs[0].k === 'skull' && S.doc.objs.length === 1);
-  setTool('shape'); (await until(() => document.querySelector('#opts .versions') && document.querySelector('#opts button') || (S.shape = 'skull', M.emit('tool'), 0))).click(); await until(() => [...document.querySelectorAll('#pop canvas')].every(c => c.getContext('2d').getImageData(52, 52, 52, 1).data.length) && performance.now() && !document.querySelector('#pop').hidden); await wait(900); ok('all shapes are in the menu', document.querySelectorAll('#pop button').length === K.length && [...document.querySelectorAll('#pop canvas')].every(c => c.getContext('2d').getImageData(0, 0, 104, 104).data.some(v => v)), document.querySelectorAll('#pop button').length); document.querySelector('#pop [aria-label="Clock tower"]')?.click(); clear(); drag([[300, 200], [500, 780]]); ok('placing another version', S.doc.objs[0]?.k === 'towerClock', S.doc.objs[0]?.k); setTool('select');
+  setTool('shape'); (await until(() => document.querySelector('#opts .versions') && document.querySelector('#opts button') || (S.shape = 'skull', M.emit('tool'), 0))).click(); await until(() => [...document.querySelectorAll('#pop canvas')].every(c => c.getContext('2d').getImageData(52, 52, 52, 1).data.length) && performance.now() && !document.querySelector('#pop').hidden); await wait(900); ok('all shapes are in the menu', document.querySelectorAll('#pop .tiles:not(.pins) button, #pop .fams button').length === K.length && [...document.querySelectorAll('#pop canvas')].every(c => c.getContext('2d').getImageData(0, 0, 104, 104).data.some(v => v)), document.querySelectorAll('#pop button').length); document.querySelector('#pop [aria-label="Clock tower"]')?.click(); clear(); drag([[300, 200], [500, 780]]); ok('placing another version', S.doc.objs[0]?.k === 'towerClock', S.doc.objs[0]?.k); setTool('select');
   }
   // mistakes that were found in 1.5.0, so they never come back
   {
@@ -185,6 +185,37 @@ export default async function () {
     }
     const a = presetTiles(() => {}), b = presetTiles(() => {});
     ok('the Emblems menu leaves Gallery previews in place', a.querySelectorAll('canvas').length === b.children.length);
+  }
+  // Studio drafts, recipes, artwork and exports
+  {
+    const { evolve } = await import('/js/studio.js'), { finishes } = await import('/js/materials.js');
+    const { comboFor } = await import('/js/rare.js'), { gif } = await import('/js/gif.js');
+    const { secrets } = await import('/js/friends.js'), { THEMES } = await import('/js/settings.js');
+    const { toSVG } = await import('/js/render.js');
+    clear();
+    const art=put('star',{x:400,y:400}), fixed=put('circle',{x:40,y:40,lock:true});
+    const before=JSON.stringify(S.doc.objs), variants=evolve(S.doc.objs);
+    ok('six independent variations', new Set(variants.map(v=>JSON.stringify(v.objs))).size===6 && JSON.stringify(S.doc.objs)===before);
+    ok('evolution preserves locked layers', variants.every(v=>JSON.stringify(v.objs.find(o=>o.id===fixed.id))===JSON.stringify(fixed)));
+    ok('every scene has a discovery',Object.keys(THEMES).every(k=>secrets[k]?.length===7));
+    ok('steam and storm keep existing combinations',comboFor(['flames','snow']).length>=2 && comboFor(['gears','lightning']).length>=2);
+    for(const key of Object.keys(finishes)) {
+      art.fill={...art.fill,t:'material',material:key};
+      const xml=toSVG({bg:true,box:{x:0,y:0,w:1000,h:1000}});
+      const svg=new DOMParser().parseFromString(xml,'image/svg+xml');
+      ok('material SVG '+key,!!svg.querySelector('pattern path')&&!svg.querySelector('parsererror')&&!/NaN|undefined/.test(xml));
+    }
+    const movie=gif(64,64);
+    for(let i=0;i<3;i++) {
+      const rgba=new Uint8ClampedArray(64*64*4);
+      crypto.getRandomValues(rgba);
+      movie.frame(rgba,8);
+    }
+    const decoder=new ImageDecoder({data:await movie.finish().arrayBuffer(),type:'image/gif'});
+    await decoder.tracks.ready;
+    const { image }=await decoder.decode({frameIndex:2});
+    ok('GIF frames decode',decoder.tracks.selectedTrack.frameCount===3 && image.displayWidth===64);
+    image.close(); decoder.close();
   }
   // movement: switched off and on again, and the diary
   {

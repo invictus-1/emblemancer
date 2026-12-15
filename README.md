@@ -37,9 +37,22 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Rare surprises show up now and then. Choose how stable they are, how they move and where they come from, or press **Go insane!**
 
-**Themes**: 15 of them. Each has its own change-over, a living scene behind the Gallery and three things to play with, which take turns. Press **Play** in the Gallery to hide everything else.
+## Studio and Collection in 1.7.0
 
-**Theme crests** are at the end of the ready-made emblems in the Gallery and in the Emblems tool. There are 15, from Viper King to Wild Honey. Pick one to make your own. Every shape can be changed.
+Open **Studio** above the page controls. Select shapes first to work on just those layers. With nothing selected, the tools use all visible, unlocked artwork and skip references.
+
+- **Theme magic** previews a world's colors, glow and particles. **Materials** offers molten lava, cracked ice, polished gold, holographic metal and glowing crystal. Apply when ready. Undo works as usual.
+- **Evolution** shows six variations. Choose one to open it as a new drawing. The original stays in the Gallery.
+- **Chaos lab** mixes up to four particle kinds. With nothing selected it starts on the base layer to keep larger drawings responsive. Choose **Use all layers** to spread the mix. Start with a shape's current effects, name a recipe, then save it for another drawing. Check Collection for clues to two hidden worlds.
+- **In the scene** puts a snapshot of the page into the current Gallery scene. Show it again after changes, or choose **Hide my emblem**.
+- Under **Export**, choose **Animated GIF or video**. Pick Float, Breathe or Particles only. GIFs loop at 384 pixels on the long side. WebM records at 720 pixels on supported systems. Both use the page color or a dark backdrop on a transparent page.
+- In **Shapes**, choose **Pin shapes**, click the ones you want and choose **Done pinning**. Click again in pinning mode to unpin.
+
+**Collection** in the Gallery remembers pets, crests, landmarks and special effects. Pick a pet from any available world, try a name, color, hat or accessory, then press **Keep this pet**. Choose **Rotate visitors** to bring back the regular rotation.
+
+There are 15 starting themes and two secret worlds. Each has three visitors and a fourth friend to discover. Press **Play** and try a landmark or use its labeled button. **Collection → Secrets** works even when movement is off. Discoveries have no timers or streaks.
+
+**Theme crests** are at the end of the ready-made emblems in the Gallery and in the Emblems tool. Each available world has one. Pick one to make your own. Every shape can be changed.
 
 **Find stars** in Play is an optional treasure hunt. Light all five stars in any order, at your own pace. You can use Tab and Enter. The theme gets a gold star in Theme crests. Choose **Make this crest** to start a new drawing. Press Escape to leave the hunt and again to return to the Gallery. All crests are available even if you skip the hunt.
 

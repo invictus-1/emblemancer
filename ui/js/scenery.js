@@ -264,12 +264,13 @@ export function railway(s, W) {
   for (let i = -2; i <= 2; i++) windowLight(s,x+20*i,361,1.25,2,'#ffcb6f',rock);
   s.dot(x,303,9,1,'#fed687'); s.line([x-4,301,x,303,x+3,297],2,1,rock);
 }
-export function train(s, W, t) {
+export function train(s, W, t, route = 0) {
+  const paint = ['#76403a','#2f7ca3','#7143a8','#d6381f'][route];
   const front = (t * 37 % (W + 370)) - 50;
   for (let i = 0; i < 3; i++) {
     const x = front - i * 99;
     s.line([x-100,380,x-6,380],4,1,'#060c18');
-    s.fill([x-92,380,x-92,351,x-86,345,x-19,345,x,363,x,380],1,'#76403a');
+    s.fill([x-92,380,x-92,351,x-86,345,x-19,345,x,363,x,380],1,paint);
     s.rect(x-91,371,89,5,1,'#f2ad49');
     for (let j = 0; j < 5; j++) s.rect(x-84+j*14,351,10,13,1,'#ffdc86');
     for (const k of [18,75]) { s.dot(x-k,382,7,1,'#050b15'); s.dot(x-k,382,3,1,'#64748e'); }
