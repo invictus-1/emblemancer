@@ -158,6 +158,16 @@ export default async function () {
   clear(); const sn = put('snow', { x: 500, y: 500, w: 200, h: 200 }); sn.p.len = 0; M.touch(sn); ok('a snowflake without twigs', M.geo(sn).cs.reduce((n, c) => n + c.n.length, 0) > 12);
   clear(); const still = put('square', { x: 700, y: 300, w: 100, h: 100, r: 20 }), mv = put('square', { x: 300, y: 600, w: 80, h: 80 }); M.select([mv.id]); setTool('select'); const goal = G.ap(M.mat(still), [-50, 50]), dx = goal[0] - 340, dy = goal[1] - 560; ev('pointerdown', [300, 600]); ev('pointermove', [350, 650], { ctrlKey: true }); ev('pointermove', [380, 680], { ctrlKey: true }); ev('pointermove', [300 + dx + 3 * e, 600 + dy + 2 * e]); ev('pointerup', [300 + dx + 3 * e, 600 + dy + 2 * e]); ok('the corner magnet works after Ctrl', near(mv.x + 40, goal[0], .05) && near(mv.y - 40, goal[1], .05), `${(mv.x + 40 - goal[0]).toFixed(2)},${(mv.y - 40 - goal[1]).toFixed(2)}`);
   }
+  // Repeated random effects used to resize the source and split different pieces.
+  {
+    const o = M.make('star', { x: 500, y: 500 }), initial = M.frame([o]);
+    for (const w of [{ many: 25, puff: 80, glitch: 19 }, { many: 37, puff: 55, wave: 18 }, { many: 29, glitch: -37, shatter: 35, copies: 4, rough: 28 }]) {
+      const a = M.frame([o]); o.warp = w; M.touch(o); const b = M.frame([o]);
+      M.transform(M.snapshot([o]), { pivot: b.c, s: Math.max(a.w, a.h) / Math.max(b.w, b.h), t: [a.c[0] - b.c[0], a.c[1] - b.c[1]], styles: false, keepWarp: true });
+    }
+    const saved = M.frame([JSON.parse(M.packObj(o))]);
+    ok('glitch and shatter stay centered at the original size', G.dist(initial.c, saved.c) < .001 && near(Math.max(initial.w, initial.h), Math.max(saved.w, saved.h), .001));
+  }
   // New theme art must be independent, editable and safe to save.
   {
     const { CRESTS, build } = await import('/js/presets.js'), { THEMES } = await import('/js/settings.js');

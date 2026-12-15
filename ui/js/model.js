@@ -131,9 +131,11 @@ function applyPulls(cs, pulls) {
 }
 
 // ---------- transforms. Size always changes along the object's OWN sides, so nothing ever skews ----------
-export function scaleObj(o, sx, sy, styles) {
+export function scaleObj(o, sx, sy, styles, keepWarp = false) {
   const m = Math.sqrt(sx * sy);
-  if (o.k !== 'line' && warped(o.warp) && Math.abs(sx - sy) > 1e-9 * m) { if (o.fill.t === 'img' && !o.fill.box) o.fill = { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] }; o.vx = (o.vx || 1) * sx; o.vy = (o.vy || 1) * sy; }
+  // Fitting a freshly randomized warp must scale its result. Resizing its
+  // source instead can change the outlines that shatter and glitch split.
+  if (o.k !== 'line' && warped(o.warp) && (keepWarp || Math.abs(sx - sy) > 1e-9 * m)) { if (o.fill.t === 'img' && !o.fill.box) o.fill = { ...o.fill, box: [-o.w / 2, -o.h / 2, o.w / 2, o.h / 2] }; o.vx = (o.vx || 1) * sx; o.vy = (o.vy || 1) * sy; }
   else if (o.k === 'path') o.cs = scale(o.cs, sx, sy);
   else if (o.k === 'line') o.pts = o.pts.map(p => [p[0] * sx, p[1] * sy]);
   else if (o.k === 'text') { o.sx = (o.sx || 1) * sx; o.sy = (o.sy || 1) * sy; }
@@ -168,10 +170,10 @@ const KEEP = ['x', 'y', 'r', 'gr', 'w', 'h', 'sx', 'sy', 'vx', 'vy', 'cs', 'pts'
 export const snapshot = objs => { const l = objs.map(o => { const s = { o }; for (const k of KEEP) s[k] = o[k]; return s; }); if (loose(objs)) l.tilt = TILT.get(tiltKey(objs)) || 0; return l; };
 const restore = s => { for (const k of KEEP) if (s[k] === undefined) delete s.o[k]; else s.o[k] = s[k]; };
 // Move / turn / scale a snapshot around a point.
-export function transform(snap, { pivot = [0, 0], s = 1, d = 0, t = [0, 0], styles = true }) {
+export function transform(snap, { pivot = [0, 0], s = 1, d = 0, t = [0, 0], styles = true, keepWarp = false }) {
   const M = trs(0, 0, d, s);
   for (const q of snap) {
-    if (s !== 1) { restore(q); scaleObj(q.o, s, s, styles); } else if (q.o.w !== q.w || q.o.sx !== q.sx || q.o.vx !== q.vx || q.o.vy !== q.vy || q.o.cs !== q.cs || q.o.pts !== q.pts) { restore(q); touch(q.o); }
+    if (s !== 1) { restore(q); scaleObj(q.o, s, s, styles, keepWarp); } else if (q.o.w !== q.w || q.o.sx !== q.sx || q.o.vx !== q.vx || q.o.vy !== q.vy || q.o.cs !== q.cs || q.o.pts !== q.pts) { restore(q); touch(q.o); }
     const v = ap(M, [q.x - pivot[0], q.y - pivot[1]]);
     q.o.x = v[0] + pivot[0] + t[0]; q.o.y = v[1] + pivot[1] + t[1]; q.o.r = d ? normDeg(q.r + d) : q.r; if (q.o.g) q.o.gr = normDeg((q.gr || 0) + d);
   }
