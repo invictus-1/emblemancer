@@ -1,8 +1,8 @@
 // Particles. Everything is a pure function of time, so nothing is simulated or stored, and a worker can draw it on another processor core.
 // A "spec" (made in render.js) holds the settings plus where particles start: spots = [x, y, normal x, normal y, contour].
-import { hash, ngon, circ, F, fig, bat, eye, maw, spider, SIGN, FLAKES, COGS, RARE, comboFor } from './rare.js';
+import { hash, ngon, circ, F, fig, bat, eye, maw, spider, SIGN, FLAKES, COGS, comboFor } from './rare.js';
 import { TWO, crack } from './types.js';
-import { RARE2, EPIC, ODD } from './extra.js';
+import { ALL, BIG as HUGE, RATE, LASTS, own, little } from './bestiary.js';
 const TAU = Math.PI * 2, { sin, cos, floor, round, min, max, sqrt, atan2, hypot, PI } = Math;
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const STILL = 7.3; // the moment used for pictures and when movement is off
@@ -43,32 +43,46 @@ function shake(q, o, t, i) { if (q.ch <= .3) return; const j = (q.ch - .3) * (q.
 
 // ---------- drawing. s is a "sink": the canvas one below, or the SVG one in render.js ----------
 export function emitParts(s, q, t) { one(s, q, t); if (q.more) for (const m of q.more) one(s, m, t); rares(s, q, t); }
-// Nothing surprising happens in the first five seconds after opening an art. quiet = the moment from which it may.
-let quiet = 0; export const hush = t => { quiet = t; };
-export const surprise = (kind, type) => type === 2 && RARE2[kind] || RARE[kind];
-// Once in a while something special shows up. Kinds that are mixed together can bring out a secret one. Very rarely, something legendary.
-function rares(s, q, t) {
-  const still = t === STILL, lots = q.rare === 'lots'; if (q.rare === 'off' || (still && !lots)) return; // pictures only show them when he asks for lots
-  const all = [q, ...(q.more || [])], combos = comboFor(all.map(m => m.kind)), P = lots ? 3.6 : 5, odds = lots ? 1 : combos.length ? .22 : .12; for (const m of all) odd(s, m, t, still, lots);
-  for (let i = 0; i < (lots ? 2 : 1); i++) {
-    const o0 = hash(q.seed, 3) * 9 + i * .5, u = t / P + o0, k = floor(u), a = still ? .42 : u - k, R = j => hash(q.seed + k * 131 + i * 17, j); if (R(1) > odds || (!still && (k - o0) * P < quiet)) continue; const epic = R(7) < (lots ? .07 : .1);
-    const combo = !epic && combos.length && R(2) < .7 ? combos[floor(R(4) * combos.length)] : null, m = combo ? all.find(m => m.kind === combo.k[0]) : all[floor(R(5) * all.length)], S = m.spots[floor((lots ? (R(6) * .5 + i * .5) : R(6)) * m.spots.length)], r = min(m.spread * .32 + m.size * .5, m.spread * .5 + m.size) * (epic ? 1.3 : combo ? 1.2 : 1), d = m.spread * .5;
-    (epic ? EPIC[floor(R(8) * EPIC.length)] : combo ? combo.f : surprise(m.kind, m.type))({ s, q: m, t, x: S[0] + S[2] * d, y: S[1] + S[3] * d, r, a, e: min(1, a * 7, (1 - a) * 7), c: m.color, c2: m.color2, n: k % 97 });
-  }
+// Nothing surprising happens in the first five seconds after opening an art. quiet = the moment from which it may. luck = another number every time the app starts, so it is never the same surprise at the same moment.
+let quiet = 0, luck = 0; export const hush = (t, l = luck) => { quiet = t; luck = l; };
+export const surprise = (kind, type, n = 0) => { const l = own(kind, type); return ALL[l[n % l.length]].f; };
+const roll = (k, n, salt) => hash(floor(hash(k + n * 977, 700 + salt) * 1e9), 5); // one throw of the dice for every particle that appears
+const life = k => lerp(1.6, 4, hash(k, 1)); // seconds a particle lives at speed 1, the same as in one() below
+// The rare ones that are there right now. Every particle that appears has a chance to bring one: see RATE in bestiary.js. The drawing and the clicks that catch one both use this.
+export function special(q, t) {
+  const out = []; if (!q.rare || q.rare === 'off') return out; const still = t === STILL, lots = q.rare === 'lots'; if (still && !lots) return out; // pictures only show them when he asks for lots
+  const all = [q, ...(q.more || [])]; let born = 0; for (const m of all) born += m.count * m.v * .39; const more = lots ? clamp(300 / born, 1, 10) : 1, pb = RATE.big * more, pk = pb + RATE.kind * more, ps = pk + RATE.small * more; // "lots" is ten times as often, but never so many that they hide the drawing
+  all.forEach((m, mi) => {
+    if (!m.spots.length) return; const salt = (q.seed || 0) % 9973 + mi * 131 + (still ? 0 : luck);
+    for (let i = 0; i < m.count; i++) {
+      const L = life(i) / m.v, u = t / L + hash(i, 2), now = floor(u);
+      for (let n = now; (u - n) * L < LASTS.big; n--) {
+        const dice = roll(i, n, salt); if (dice >= ps) continue; const size = dice < pb ? 'big' : dice < pk ? 'kind' : 'small', age = (u - n) * L, a = age / LASTS[size]; if (a >= 1 || (!still && t - age < quiet)) continue;
+        const mine = floor(hash(i + n * 977, 31 + salt) * 1e9), R = j => hash(floor(hash(mine, j) * 1e9), j + 40), S = m.spots[floor(R(3) * m.spots.length)]; let id, x, y, r, e = min(1, a * 7, (1 - a) * 7);
+        if (size === 'small') { id = little(m.kind, R(8), R(9)); r = m.size * lerp(.6, .95, R(4)); if (m.form === 'natural') { const b = atan2(S[3], S[2]) + (R(5) - .5), d = m.spread * a * lerp(.6, 1, R(6)); x = S[0] + cos(b) * d; y = S[1] + sin(b) * d - sin(PI * a) * m.spread * .2; } else { const o = { x: 0, y: 0, ang: 0 }; fly(m, o, S, a, R, t, i + 70); x = o.x; y = o.y; } }
+        else { const g = size === 'big' && HUGE[floor(R(8) * HUGE.length)], l = g || own(m.kind, m.type); id = l[floor(R(9) * l.length)]; r = min(m.spread * .32 + m.size * .5, m.spread * .5 + m.size) * (g ? 1.3 : 1); x = S[0] + S[2] * m.spread * .5; y = S[1] + S[3] * m.spread * .5; }
+        out.push({ id, q: m, t, x, y, r, a, e, c: m.color, c2: m.color2, n: floor(R(7) * 97) });
+      }
+    }
+  });
+  return out;
 }
-// Now and then one of the particles is something completely absurd.
-function odd(s, q, t, still, lots) {
-  const l = ODD[q.kind], N = q.spots.length; if (!l || !N) return; const o = { x: 0, y: 0, ang: 0 };
-  for (let i = 0, n = clamp(round(q.count / 30), 1, 4); i < n; i++) {
-    const per = lerp(3, 6, hash(i, 41)) / max(.2, q.v), o0 = hash(i, 42) + hash(q.seed || 0, 43), u = t / per + o0, k = floor(u), a = u - k, R = j => hash(i * 19 + k * 977 + (q.seed || 0), j); if (R(1) > (lots ? .7 : .1) || (!still && (k - o0) * per < quiet)) continue;
-    const P = q.spots[floor(R(3) * N)], z = q.size * lerp(.1, .17, R(4)); if (q.form === 'natural') { const b = atan2(P[3], P[2]) + (R(5) - .5), r = q.spread * a * lerp(.6, 1, R(6)); o.x = P[0] + cos(b) * r; o.y = P[1] + sin(b) * r - sin(PI * a) * q.spread * .2; } else fly(q, o, P, a, R, t, i + 70); l[floor(R(8) * l.length)](s, o.x, o.y, z, sin(t * 4 + i) * .35, min(1, a * 8, (1 - a) * 6), q.color, q.color2, t + i);
+// Kinds that are mixed together can bring out a secret one, every few seconds.
+function rares(s, q, t) {
+  const l = special(q, t); for (const o of l) { o.s = s; ALL[o.id].f(o); }
+  if (!q.more || !q.rare || q.rare === 'off') return; const still = t === STILL, lots = q.rare === 'lots'; if (still && !lots) return;
+  const all = [q, ...q.more], combos = comboFor(all.map(m => m.kind)); if (!combos.length) return; const P = lots ? 3.6 : 5, odds = lots ? 1 : .22;
+  for (let i = 0; i < (lots ? 2 : 1); i++) {
+    const o0 = hash(q.seed, 3) * 9 + i * .5, u = t / P + o0, k = floor(u), a = still ? .42 : u - k, R = j => hash(q.seed + k * 131 + i * 17, j); if (R(1) > odds || R(7) < (lots ? .07 : .1) || R(2) >= .7 || (!still && (k - o0) * P < quiet)) continue;
+    const combo = combos[floor(R(4) * combos.length)], m = all.find(m => m.kind === combo.k[0]), S = m.spots[floor((lots ? (R(6) * .5 + i * .5) : R(6)) * m.spots.length)], r = min(m.spread * .32 + m.size * .5, m.spread * .5 + m.size) * 1.2, d = m.spread * .5;
+    combo.f({ s, q: m, t, x: S[0] + S[2] * d, y: S[1] + S[3] * d, r, a, e: min(1, a * 7, (1 - a) * 7), c: m.color, c2: m.color2, n: k % 97 });
   }
 }
 function one(s, q, t) {
   const sp = q.spots, N = sp.length; if (!N) return;
   const { kind, color: c, color2: c2, spread: D, size: Z, v, ch } = q, nat = q.form === 'natural', calm = min(1, ch / .3), o = { x: 0, y: 0, ang: 0 }, [cx, cy] = q.c;
   const spot = r => sp[floor(r * N) % N], flick = i => ch > .45 && hash(floor(t * 16), i) < (ch - .45) * .8 ? .25 : 1;
-  const each = (n, f) => { for (let k = 0; k < n; k++) { const u = t * v / lerp(1.6, 4, hash(k, 1)) + hash(k, 2), cy = floor(u), R = j => hash(k + cy * 977, j); f(k, u - cy, R, spot(R(3))); } };
+  const each = (n, f) => { for (let k = 0; k < n; k++) { const u = t * v / life(k) + hash(k, 2), cy = floor(u), R = j => hash(k + cy * 977, j); f(k, u - cy, R, spot(R(3))); } };
   const go = (P, a, R, i, f) => { if (nat && f) { o.ang = 0; f(); shake(q, o, t, i); } else fly(q, o, P, a, R, t, i); };
   const base = (P, i) => { const out = hypot(P[0] - cx, P[1] - cy) < 1 ? hash(i, 77) * TAU : atan2(P[1] - cy, P[0] - cx), b = nat ? (sp.length < 2 || q.from === 'centre' ? out : atan2(P[3], P[2])) : q.form === 'stream' ? q.dir : q.form === 'fountain' ? -PI / 2 + (hash(i, 78) - .5) * .9 : q.form === 'suck' ? out + PI : out; return { b, curl: q.form === 'vortex' || q.form === 'orbit' ? 2.2 : 0, x: q.form === 'suck' ? P[0] - cos(b) * D : P[0], y: q.form === 'suck' ? P[1] - sin(b) * D : P[1] }; }; // which way things grow out of the border
   const big = q.type === 2 ? TWO[kind] : BIG[kind]; if (big) return big({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, calm, o, cx, cy, spot, flick, go, base, each: q.type === 2 ? (n, f) => each(max(1, round(q.count / n)), f) : each });

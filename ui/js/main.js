@@ -91,7 +91,7 @@ async function gallery() {
     ? [btn('Put back', null, () => { delete m.gone; put(m); }), btn('Delete forever', null, e => { const b = e.currentTarget; if (b.dataset.sure) { delete cards[m.id]; kv.del('doc/' + m.id).then(() => kv.del('meta/' + m.id)).then(gallery); } else { b.dataset.sure = 1; b.textContent = 'Really delete?'; } }, 'bad')]
     : [btn('Export', null, async () => { await open(m.id); exportPop(); }), btn('Copy', null, async () => { const d = JSON.parse(await kv.get('doc/' + m.id)); d.id = fresh(1, 1, '').id; d.name = m.name + ' copy'; d.t = Date.now(); delete d.live; await kv.put('doc/' + d.id, JSON.stringify(d)); put({ ...m, id: d.id, name: d.name, t: d.t }); }), btn('Delete', null, () => { m.gone = Date.now(); put(m); toast('Moved to Deleted art. You can put it back.'); }, 'bad')]));
   const nb = (n, w, t, cls) => h('button', { class: cls || '', onclick: () => create(w, t, 'New ' + n.toLowerCase()) }, n, h('small', 0, `${w} × ${t}`));
-  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; set.beforeCalm = null; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Collection','stuff',()=>collection((f,n)=>create(1000,1000,n,f))), btn('Settings and themes', 'gear', settingsPop)),
+  home.replaceChildren(h('div', { class: 'hh' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', 0, 'Emblemancer'), set.world && set.motion && btn('Play', 'play', () => { closePop(); play(true); }, '', 'Hide everything and play with the pet'), !set.motion && btn('Turn movement on', 'play', () => { set.motion = true; set.beforeCalm = null; keepSettings(); applyTheme(); document.dispatchEvent(new Event('theme')); }, 'main', 'Scenes, pets, particles and theme changes stand still right now'), btn('Collection','stuff',()=>collection((f,n)=>create(1000,1000,n,f)),'','Pets, rare particles, crests and secrets'), btn('Settings and themes', 'gear', settingsPop)),
     ...(bin ? [] : [h('h2', { style: 'margin-top:0' }, 'Make something new'), h('div', { class: 'new' }, nb('Logo', 1000, 1000, 'main'), nb('Icon', 512, 512), nb('Wallpaper', 1920, 1080), nb('Thumbnail', 1280, 720), h('button', { onclick: pickFile }, 'Open a file', h('small', 0, 'SVG, PNG or JPG')))]),
     h('div', { class: 'bar' }, h('h2', 0, bin ? 'Deleted art' : 'Your art'), (gone || bin) && btn(bin ? 'Back to your art' : `Deleted art (${gone})`, bin ? 'home' : 'trash', () => { bin = !bin; gallery(); })), list.length ? h('div', { class: 'cards' }, list.map(card)) : h('p', { class: 'quiet' }, 'Nothing here yet. Press Logo to start, or pick an emblem below.'), ...(bin ? [] : [h('h2', 0, 'Start from an emblem'), presetTiles((f, n) => create(1000, 1000, n, f))]));
 }
@@ -113,6 +113,7 @@ async function makeBlob(x) {
 }
 const writeExport = async x => saveFile(x.file, await makeBlob(x));
 const animateArt = () => living(clean(S.doc.name));
+on('bestiary', () => collection((f, n) => create(1000, 1000, n, f), 4));
 on('studio', () => {
   const original = S.doc;
   let copying = false;

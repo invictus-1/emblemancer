@@ -38,7 +38,9 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Crazy sliders**: twist, bend, melt, spike, shatter, slice, pixelate or glitch any shape, all at the same time. Or press **Go insane!** and see what comes out.
 
-**Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Rare surprises show up now and then. Choose how stable they are, how they move and where they come from, or press **Go insane!**
+**Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Choose how stable they are, how they move and where they come from, or press **Go insane!**
+
+**Bestiary**: now and then a rare particle appears, from a slice of pizza (1 in 500 particles) to a space whale (1 in 6,000). There are 96 of them. Click one to catch it, and then summon it from the Bestiary in Collection whenever you like.
 
 ## Studio and Collection in 1.7.0
 
@@ -75,7 +77,7 @@ Open an [issue](https://github.com/invictus-1/emblemancer/issues) and describe w
 
 - `ui/` is the whole app in plain JavaScript, with no build step. `node dev/serve.mjs` previews it at `http://localhost:4173`.
 - `src/main.rs` is the Windows shell (WebView2). `cargo build --release` makes `target/release/Emblemancer.exe`.
-- `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js` and `extra.js` the surprises) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror, `ui/js/warp.js` the crazy sliders, and `ui/js/tunes.js` the songs.
+- `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js`, `extra.js` and `legends.js` the rare ones, and `bestiary.js` their names and odds) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror, `ui/js/warp.js` the crazy sliders, and `ui/js/tunes.js` the songs.
 - `ui/js/stars.js` runs the optional star hunt. The editable crests live in `ui/js/presets.js`.
 - `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) `ui/js/pets.js` and `ui/js/toys.js` belong to the themes. `ui/js/flair.js` animates the buttons.
 - To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`, or to `ui/js/versions.js` or `ui/js/emblems.js` if it is another version of one. Its sliders and menu picture appear by themselves.

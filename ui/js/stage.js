@@ -5,10 +5,11 @@ import * as G from './geom.js';
 import { SHAPES } from './shapes.js';
 import { log } from './log.js';
 import { drawObj, STILL, spec, ink, reach, forget } from './render.js';
-import { drawParts, hush } from './parts.js';
+import { drawParts, hush, special } from './parts.js';
+import { ALL } from './bestiary.js';
 import * as Mir from './mirror.js';
 import { lattice, nearestCell, cells } from './grid.js';
-import { set, sound } from './settings.js';
+import { set, sound, discover } from './settings.js';
 const { ap, inv, trs, xf, dist, clamp, rad, deg, normDeg } = G;
 
 let art, ui, ax, ux, W = 0, H = 0, D = 1, dirty = true, uiDirty = true, live = null, plan = null, C = {}, drag = null, hot = null, lastMove = null, hover = null, guides = [], space = false, bursts = [], t0 = performance.now();
@@ -35,7 +36,7 @@ function page(ctx) { ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = C.bg; c
 function veil(ctx) { // fade anything outside the page
   const [x, y] = scr([0, 0]), w = S.doc.w * S.view.z, h = S.doc.h * S.view.z; ctx.setTransform(D, 0, 0, D, 0, 0); ctx.globalAlpha = .72; ctx.fillStyle = C.bg; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(x - .5, y - .5, w + 1, h + 1);
 }
-let quiet = 0; export const calm = () => { quiet = (performance.now() - t0) / 1000 + STILL + 5; hush(quiet); }; // call when an art is opened: no surprises for five seconds
+const luck = Math.floor(Math.random() * 1e6); let quiet = 0; export const calm = () => { quiet = (performance.now() - t0) / 1000 + STILL + 5; hush(quiet, luck); }; // call when an art is opened: no surprises for five seconds
 const clock = now => set.motion ? (now - t0) / 1000 + STILL : STILL;
 const safe = (x, o, z, t, max, parts) => { try { drawObj(x, o, z, t, max, parts); } catch (e) { console.error(e); } }; // one bad shape can never stop the rest from drawing
 const meet = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
@@ -74,7 +75,7 @@ let fx = null, fxOn = false, fxWait = 0, fxId = 0, changed = 0;
 function startFx() {
   fxId++; fxWait = 1; const l = layersFor(clock(performance.now()), null); if (l.filter(q => q.c).length > 12) return; // too many layers to be worth it
   const [x, y] = scr([0, 0]), bmps = [], items = l.map(q => { if (!q.c) return { spec: q.spec, op: q.op }; const bmp = q.c.transferToImageBitmap(); bmps.push(bmp); return { bmp, x: q.x, y: q.y }; });
-  fx.w.postMessage({ play: { id: fxId, items, D, view: S.view, w: art.width, h: art.height, quiet, t0: performance.timeOrigin + t0 - STILL * 1000, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, bmps);
+  fx.w.postMessage({ play: { id: fxId, items, D, view: S.view, w: art.width, h: art.height, quiet, luck, t0: performance.timeOrigin + t0 - STILL * 1000, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, bmps);
 }
 function stopFx() { if (!fx || (!fxOn && !fxWait)) return; fx.w.postMessage({ stop: 1 }); fx.c.style.zIndex = 0; fxOn = false; fxWait = 0; fxId++; }
 function initFx() {
@@ -135,7 +136,9 @@ function drawUI(now) {
   }
   for (const b of bursts) { const a = (now - b.t) / 520; if (a > 1) continue; for (const q of b.q) { const r = q.v * (1 - (1 - a) ** 3); ux.globalAlpha = 1 - a; dot([b.x + Math.cos(q.a) * r, b.y + Math.sin(q.a) * r], q.s * (1 - a), q.c); } } ux.globalAlpha = 1; bursts = bursts.filter(b => now - b.t < 520);
 }
-export function burst(o) { if (!set.motion || !o) return; const c = scr(frame([o]).c); bursts.push({ x: c[0], y: c[1], t: performance.now(), q: Array.from({ length: 26 }, (_, i) => ({ a: i / 26 * G.TAU + Math.random() * .2, v: 60 + Math.random() * 110, s: 3 + Math.random() * 5, c: i % 3 ? C.acc : C.ink })) }); redrawUI(); }
+export const burst = o => { if (o) pop(...scr(frame([o]).c)); };
+export function middle() { const s = selected().filter(o => !o.hide), c = scr(s.length ? frame(s).c : [S.doc.w / 2, S.doc.h / 2]), b = ui.getBoundingClientRect(); return [b.left + clamp(c[0], 60, Math.max(60, W - 60)), b.top + clamp(c[1], 60, Math.max(60, H - 60))]; } // where a summoned one appears
+function pop(x, y) { if (!set.motion) return; bursts.push({ x, y, t: performance.now(), q: Array.from({ length: 26 }, (_, i) => ({ a: i / 26 * G.TAU + Math.random() * .2, v: 60 + Math.random() * 110, s: 3 + Math.random() * 5, c: i % 3 ? C.acc : C.ink })) }); redrawUI(); }
 const ghost = f => { f(); for (const b of Mir.flips()) { ux.save(); ux.transform(...G.flipMat(b, scr(Mir.middle()))); f(); ux.restore(); } }; // also draws the mirrored side
 function drawEdge(e) { if (e.seg) { line(e.seg.map(scr)); ux.strokeStyle = C.acc; ux.lineWidth = 6; ux.lineCap = 'round'; ux.stroke(); } dot(scr(e.p), 7, C.acc, C.accInk); }
 
@@ -499,12 +502,24 @@ function spawnDown(p) {
 // ---------- mouse ----------
 const DOWN = { select: selectDown, nodes: nodeDown, shape: shapeDown, line: lineDown, eraser: eraserDown, cut: cutDown, text: textDown, connect: connectDown, pull: pullDown, spawn: spawnDown };
 export function setTool(t) { if (drag) return; S.tool = t; S.nodeSel = null; S.pullSel = -1; hover = hot = null; cuts = []; if (t === 'nodes' && S.sel.length > 1) S.sel = []; emit('tool'); emit('sel'); cursor(); redrawUI(); }
+// The new rare particle under the mouse: one that is not in the Bestiary yet.
+export function rareAt(p) {
+  if (!set.motion || snap) return null; const t = clock(performance.now()), near = 16 / S.view.z;
+  for (let i = S.doc.objs.length - 1; i >= 0; i--) {
+    const o = S.doc.objs[i]; if (!o.parts.on || o.hide || o.parts.rare === 'off') continue; const b = reach(o), m = o.parts.size * 3 + o.parts.spread; if (p[0] < b.x0 - m || p[0] > b.x1 + m || p[1] < b.y0 - m || p[1] > b.y1 + m) continue;
+    const q = spec(o), k = q.flip ? inv(q.flip) : null, a = k ? ap(k, p) : p; for (const u of special(q, t).reverse()) if (u.e > .25 && !set.book['rare/' + u.id] && dist(a, [u.x, u.y]) < Math.max(near, u.r * 1.4)) return u; // the big ones move around a bit
+  }
+  return null;
+}
+function caught(p) { // a click on a rare particle puts it in the Bestiary
+  const u = rareAt(p); if (!u || !discover('rare/' + u.id)) return false; const c = scr(p); pop(c[0], c[1]); emit('toast', { m: `You caught it: ${ALL[u.id].name}! It is in the Bestiary now.` }); sound('fuse'); return true;
+}
 let hoverKey = '', lastHover = null;
 function hoverAt(p, e = {}) {
   hover = null; lastHover = p; if (S.tool === 'cut') guides = []; let c = 'default', spot = null; const m = scr(p), o1 = S.sel.length === 1 ? selected()[0] : null;
   if (S.tool === 'select') {
     const s = selected(); if (s.length && !s.every(o => o.lock)) { const k = knobAt(m, frame(s)); if (k) { c = k.turn ? 'grab' : arrowCursor(k.a); spot = k.p; } }
-    if (c === 'default') { const o = hit(p); if (o) { hover = { o }; c = 'move'; } }
+    if (c === 'default') { const o = hit(p); if (o) { hover = { o }; c = 'move'; } if (moving() && rareAt(p)) c = 'pointer'; }
   } else if (S.tool === 'connect') { const o = hitNear(p), e = o && edgeOf(o, p, 1e9); if (e) { hover = { o, edge: { p: e.straight ? e.mid : e.p, seg: e.seg } }; c = 'grab'; } }
   else if (S.tool === 'pull') {
     for (const [i, u] of (o1?.pulls || []).entries()) { const q = pullPts(o1, u); for (const k of i === S.pullSel ? ['b', 'w1', 'w2', 't'] : ['b', 't']) if (dist(q[k], p) < px(k === 'b' ? 9 : 13)) spot = scr(q[k]); }
@@ -537,7 +552,7 @@ export function initStage() {
   ui.addEventListener('pointerdown', guard(e => {
     document.activeElement?.blur?.(); if (drag) return; ui.setPointerCapture(e.pointerId); const p = toWorld(e), s = selected(), grip = S.tool === 'shape' || (S.tool === 'select' && s.length && !s.every(o => o.lock) && knobAt(scr(p), frame(s))); lastMove = null;
     if (e.button === 1 || (space && !grip) || e.button === 2) { const v = { ...S.view }, x = e.clientX, y = e.clientY; drag = { pan: true, cursor: 'grabbing', raw(ev) { gesture(); S.view = { z: v.z, x: v.x + ev.clientX - x, y: v.y + ev.clientY - y }; dirty = true; emit('zoom'); }, up() { } }; ui.style.cursor = 'grabbing'; e.preventDefault(); return; }
-    if (e.button) return; drag = DOWN[S.tool](p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; redrawUI();
+    if (e.button) return; if (S.tool === 'select' && !grip && caught(p)) return; drag = DOWN[S.tool](p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; redrawUI();
   }));
   ui.addEventListener('pointermove', guard(e => { const p = toWorld(e); if (!drag) return hoverAt(p, e); if (drag.raw) drag.raw(e); else { lastMove = Object.assign(p, { x: e.clientX, y: e.clientY }); drag.move(p, e); Mir.live(drag.settle); } redrawUI(); }));
   const end = guard(e => { if (!drag) return; const d = drag, was = live; drag = null; guides = []; endLive(); d.up(); if (was || d.pan) redraw(); else redrawUI(); if (e.type === 'pointerup') hoverAt(toWorld(e), e); });

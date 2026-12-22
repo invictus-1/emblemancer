@@ -1,8 +1,12 @@
 import { h, btn, openMid, closePop, crestPic } from './panels.js';
-import { set, THEMES, unlocked, discover, portals } from './settings.js';
+import { set, THEMES, unlocked, discover, portals, sound } from './settings.js';
 import { CRESTS } from './presets.js';
 import { petList, pickPet, explore } from './pets.js';
-import { sinkOn, KINDS } from './parts.js';
+import { sinkOn, tiny, KINDS } from './parts.js';
+import { ALL, LASTS, comesWith } from './bestiary.js';
+import { summon } from './flair.js';
+import { middle } from './stage.js';
+import { S, selected } from './model.js';
 import { COMBOS } from './rare.js';
 import { secrets, dress, tint } from './friends.js';
 import { finishes } from './materials.js';
@@ -18,10 +22,49 @@ function portrait(id, outfit = set.outfits[id] || {}, size = 82) {
   });
   return c;
 }
-export function collection(create) {
+// ---------- the Bestiary ----------
+const SIZES = {big:['Big ones','1 in 6,000 particles'],kind:['Each kind’s own','1 in 1,000 particles'],small:['Small ones','1 in 500 particles']};
+const got = id=>!!set.book['rare/'+id];
+const colorsOf = e=>{ // its own kind has nice colors to show it in
+  const css=getComputedStyle(document.documentElement), v=n=>css.getPropertyValue(n).trim();
+  return e.size==='big' ? [v('--acc')||'#36f06c','#c04dff'] : [v('--acc')||'#36f06c',v('--ink')||'#ffffff'];
+};
+function rarePic(e,px,alive) { // a picture, or a moving one that stops by itself when it leaves the page
+  const D=Math.min(2,devicePixelRatio)*(alive?1:.8), c=h('canvas',{width:Math.round(px*D),height:Math.round(px*D),style:'width:'+px+'px;height:'+px+'px'});
+  const x=c.getContext('2d'), r=px*(e.size==='small'?.34:e.size==='big'?.23:.25), mid=px*.52, [a1,a2]=colorsOf(e), q=tiny(e.kind||'embers',a1,a2,[[px/2,mid,0,-1,0]],{}), long=LASTS[e.size], t0=performance.now();
+  const paint=(a,t,f=1)=>{x.setTransform(D,0,0,D,0,0);x.clearRect(0,0,px,px);sinkOn(x,s=>e.f({s,q,x:px/2,y:mid,r,a,t,e:f,c:a1,c2:a2,n:3}));};
+  paint(.42,8.4);
+  if(alive&&set.motion) {
+    let last=0;
+    const go=now=>{
+      if(!c.isConnected)return;
+      requestAnimationFrame(go); if(now-last<(set.fast?40:15))return; last=now;
+      const u=(now-t0)/1000/long+.12, a=u%1; paint(a,5+(now-t0)/1000,Math.max(0,Math.min(1,a*7,(1-a)*7)));
+    };
+    requestAnimationFrame(go);
+  }
+  return c;
+}
+let shown='big', chosen='';
+function bestiary() {
+  const all=Object.values(ALL), split=h('div',{class:'studio-split bestiary'}), have=all.filter(e=>got(e.id)).length;
+  const hint=e=>e.size==='big'?'Any kind of particle can bring it':'Comes with '+comesWith(e).map(k=>KINDS[k]).slice(0,4).join(', ')+(e.kind&&e.type===2?' (Type 2)':'');
+  function draw() {
+    const list=all.filter(e=>e.size===shown); let e=ALL[chosen];
+    if(!e||e.size!==shown) e=list.find(q=>got(q.id))||list[0]; chosen=e.id; const mine=got(e.id);
+    const call=()=>{ const o=S.doc&&!document.body.classList.contains('home'), p=o&&selected().find(q=>q.parts.on)?.parts, [c,c2]=p?[p.color,p.color2||p.color]:colorsOf(e); closePop(); summon(e,o?middle():[innerWidth/2,innerHeight/2],c,c2); sound('fuse'); };
+    split.replaceChildren(h('div',{class:'wardrobe'},mine?rarePic(e,200,true):h('div',{class:'unknown big'},'?'),h('strong',0,mine?e.name:'Not caught yet'),mine&&quiet(e.text),
+      h('small',0,hint(e)+'.'),h('small',0,SIZES[e.size][1]+'.'),mine?btn('Summon','play',call,'main','It appears in your drawing for a few seconds. It is not saved in it'):quiet('When you see it in your drawing, click it with the Select tool.')),
+      h('div',{class:'studio-options'},h('div',{class:'grid g3'},Object.entries(SIZES).map(([k,[l]])=>{const m=all.filter(q=>q.size===k);return btn(l+' '+m.filter(q=>got(q.id)).length+'/'+m.length,null,()=>{shown=k;chosen='';draw();},k===shown?'on':'');})),
+        h('div',{class:'grid g4 rares'},list.map(q=>h('button',{class:'sample'+(q===e?' on':''),onclick:()=>{chosen=q.id;const y=split.querySelector('.rares').scrollTop;draw();split.querySelector('.rares').scrollTop=y;}},got(q.id)?rarePic(q,74):h('div',{class:'unknown'},'?'),got(q.id)?q.name:'?')))));
+  }
+  draw();
+  return [h('div',{class:'between'},quiet('Rare particles appear by chance. Click one while you draw to catch it. Then you can summon it from here.'),h('strong',{style:'white-space:nowrap'},have+' of '+all.length+' caught')),split];
+}
+export function collection(create, first = 0) {
   const themes = Object.entries(THEMES).filter(unlocked);
-  let key = set.pin?.split('/')[0] || set.theme, current = set.pin || key+'/0', page = 0;
-  const pages = ['Pets','Crests','Secrets','Effects'];
+  let key = set.pin?.split('/')[0] || set.theme, current = set.pin || key+'/0', page = first;
+  const pages = ['Pets','Crests','Secrets','Effects','Bestiary'], order = [0,4,1,2,3];
   const nav = h('div',{class:'studio-nav'}), area = h('div',{class:'studio-area'});
   const choose = h('select',{'aria-label':'Pet world',onchange:()=>{key=choose.value;current=key+'/0';draw();}},
     themes.map(([k,t])=>h('option',{value:k,selected:k===key},t[0])));
@@ -43,8 +86,9 @@ export function collection(create) {
   }
   function draw(n = page) {
     page = n;
-    nav.replaceChildren(...pages.map((l,i)=>btn(l,null,()=>draw(i),n===i?'on':'')));
-    if(n===0) {
+    nav.replaceChildren(...order.map(i=>btn(pages[i],null,()=>draw(i),n===i?'on':'')));
+    if(n===4) area.replaceChildren(...bestiary());
+    else if(n===0) {
       const cards = petList[key].map(([name],i)=>{
         const id=key+'/'+i, found=set.book['pet/'+id];
         if(i===3&&!set.book['secret/'+key]) return btn('Secret friend · '+secrets[key][0],null,()=>draw(2),'sample');
