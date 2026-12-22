@@ -194,16 +194,16 @@ let over = 0; addEventListener('dragenter', e => { if (e.dataTransfer?.types.inc
 addEventListener('paste', e => { if (document.body.classList.contains('home') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return; const f = [...e.clipboardData.files][0]; if (f && /^image/.test(f.type)) importFile(f); else M.paste(); });
 
 // ---------- keyboard ----------
-const KEYS = { v: 'select', n: 'nodes', s: 'shape', l: 'line', e: 'eraser', x: 'cut', t: 'text', p: 'paint', c: 'connect', u: 'pull' };
+const KEYS = { v: 'select', n: 'nodes', s: 'shape', l: 'line', e: 'eraser', x: 'cut', t: 'text', c: 'connect', u: 'pull' };
 addEventListener('keydown', e => {
   if (closing) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range', k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && /^[sopfrg+=-]$/.test(k)) e.preventDefault(); if (k === 'f5' || k === 'f3' || k === 'f7') e.preventDefault(); if (document.body.classList.contains('home')) { if (k === 'escape') { if (!$('#pop').hidden) closePop(); else if (!$('#stars').hidden) { endHunt(); $('#hunt').focus(); } else leavePlay(); } return; }
   if (k === 'escape') { if (busy()) return; if (!$('#pop').hidden) return closePop(); document.activeElement?.blur(); if (S.tool !== 'select') setTool('select'); else M.select([]); return; } if (typing || busy() || !$('#pop').hidden) return;
   if (ctrl) { const f = { z: e.shiftKey ? M.redo : M.undo, y: M.redo, c: M.copySel, x: () => { M.copySel(); M.remove(); }, d: M.duplicate, a: () => M.select(S.doc.objs.filter(o => !o.lock && !o.hide).map(o => o.id)), g: e.shiftKey ? M.ungroup : M.group, e: exportPop, s: async () => { if (await saveAll()) toast('Saved. (It also saves by itself.)'); } }[k]; if (f) { e.preventDefault(); f(); } return; }
-  if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.tool === 'nodes' && S.nodeSel) dropSelNode(); else if (S.tool === 'pull' && S.pullSel >= 0) { const o = M.selected()[0]; o.pulls = o.pulls.filter((_, i) => i !== S.pullSel); S.pullSel = -1; M.touch(o); commit(); emit('ui'); } else if (S.sel.length) M.remove(); return; }
+  if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.tool === 'nodes' && S.nodeSel) dropSelNode(); else if (S.tool === 'pull' && S.pullSel >= 0) { const o = M.selected()[0]; M.dropPull(o, S.pullSel); S.pullSel = -1; commit(); emit('ui'); } else if (S.sel.length) M.remove(); return; }
   const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && S.sel.length) { e.preventDefault(); const m = e.shiftKey ? 10 : 1; M.shift(() => M.selected().forEach(o => { o.x += a[0] * m; o.y += a[1] * m; })); return; }
-  const join = { f: () => M.fuse('union'), a: () => M.cutApart(), b: () => M.unfuse() }[k]; if (join && !e.altKey && S.sel.length) { join(); return; } if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (k === 'i') pickFile(); else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
+  const join = { f: () => M.fuse('union'), a: () => M.cutApart(), b: () => M.unfuse() }[k]; if (join && !e.altKey && S.sel.length) { join(); return; } if (k === '0') fitPage(); else if (k === 'm') nextMirror(); else if (k === 'i') pickFile(); else if (k === 'p' && !e.altKey) { S.tab = 'paint'; emit('sel'); } else if (KEYS[k] && !e.altKey) setTool(KEYS[k]);
 });
 
 // ---------- go ----------

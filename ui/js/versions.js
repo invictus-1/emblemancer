@@ -3,13 +3,13 @@
 import { TAU, rad, clamp, lerp, node, poly, roundPoly, arcNodes, ellipse, smooth, fit, scale, xf, move, spin, union, cut, overlap } from './geom.js';
 import { PI, up, polar, s, closed, mirror, put, range, blob, curve, ribbon, bar, leafAt, jagged, some, crack, line, cutAll, addAll } from './draw.js';
 
-const P = (label, def, min, max, lo, hi) => s(label, min, max, def, '%', 1, lo, hi), N = (label, def, min, max, lo, hi) => s(label, min, max, def, '', 1, lo, hi), D = (label, def, min, max, lo, hi) => s(label, min, max, def, '°', 1, lo, hi);
-const deg = (d, r) => polar(rad(d), r), c01 = p => p / 100, near = v => Math.max(.001, v);
+export const P = (label, def, min, max, lo, hi) => s(label, min, max, def, '%', 1, lo, hi), N = (label, def, min, max, lo, hi) => s(label, min, max, def, '', 1, lo, hi), D = (label, def, min, max, lo, hi) => s(label, min, max, def, '°', 1, lo, hi);
+export const deg = (d, r) => polar(rad(d), r), c01 = p => p / 100, near = v => Math.max(.001, v);
 const arc = (r0, r1, a0, a1) => closed([...arcNodes(0, 0, r1, r1, a0, a1), ...arcNodes(0, 0, r0, r0, a1, a0)]); // a piece of a ring
-const ring = (r1, r0, x = 0, y = 0) => r0 > 0 ? [ellipse(x, y, r1), ellipse(x, y, r0)] : [ellipse(x, y, r1)];
-const box = (x0, y0, x1, y1, r = 0) => r ? roundPoly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], r) : poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+export const ring = (r1, r0, x = 0, y = 0) => r0 > 0 ? [ellipse(x, y, r1), ellipse(x, y, r0)] : [ellipse(x, y, r1)];
+export const box = (x0, y0, x1, y1, r = 0) => r ? roundPoly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], r) : poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
 const kite = (len, wid, at = .3) => poly([[0, 0], [wid, -len * at], [0, -len], [-wid, -len * at]]);
-const behind = (r, front, gap) => { r = cut(r, front); return gap > 0 ? cut(r, line(front[0].n.map(n => [n[0], n[1]]), gap * 2, { loop: true })) : r; }; // leaves a thin gap around something in front
+export const behind = (r, front, gap) => { r = cut(r, front); return gap > 0 ? cut(r, line(front[0].n.map(n => [n[0], n[1]]), gap * 2, { loop: true })) : r; }; // leaves a thin gap around something in front
 
 export const versions = SHAPES => {
   const old = (k, w, h, p) => SHAPES[k].f(w, h, { ...Object.fromEntries(Object.entries(SHAPES[k].p).map(([n, q]) => [n, q.def])), ...p });

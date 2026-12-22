@@ -23,6 +23,9 @@ export const xf = (cs, m) => cs.map(c => ({ c: c.c, n: c.n.map(n => [
   m[0] * n[0] + m[2] * n[1] + m[4], m[1] * n[0] + m[3] * n[1] + m[5],
   m[0] * n[2] + m[2] * n[3] + m[4], m[1] * n[2] + m[3] * n[3] + m[5],
   m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]) }));
+// Flips: 1 = left/right, 2 = up/down, 3 = both, 4 = diagonal ⤡ (top left ↔ bottom right), 8 = diagonal ⤢ (top right ↔ bottom left). c is a point on the mirror line.
+export const flipMat = (b, c = [0, 0]) => b === 4 ? [0, -1, -1, 0, c[0] + c[1], c[0] + c[1]] : b === 8 ? [0, 1, 1, 0, c[0] - c[1], c[1] - c[0]] : [b & 1 ? -1 : 1, 0, 0, b & 2 ? -1 : 1, b & 1 ? 2 * c[0] : 0, b & 2 ? 2 * c[1] : 0];
+export const flipTurn = (r, b) => b === 3 ? r : b === 4 ? 90 - r : b === 8 ? -90 - r : -r; // the angle of something after that flip
 export const scale = (cs, sx, sy = sx) => xf(cs, [sx, 0, 0, sy, 0, 0]);
 export const move = (cs, x, y) => xf(cs, [1, 0, 0, 1, x, y]);
 export const spin = (cs, d) => xf(cs, trs(0, 0, d));

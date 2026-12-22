@@ -12,28 +12,31 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 | Tool | What it does |
 | --- | --- |
-| Select | Move, resize and turn. The arrows turn with the shape, so a tilted shape never gets stretched. The angle is always shown. |
-| Nodes | Bend any shape by its dots |
-| Shapes | 101 shapes, each with its own sliders: moon phase, vortex blades, crown spikes… Every emblem shape comes in three or more versions: a plain tower, an archery tower or a clock tower. The colored ends of a slider go far past the normal limits. |
+| Select | Move, resize and turn. The arrows turn with the shape, so a tilted shape never gets stretched. The angle is always shown. **Flip** and **Mirror copy** go sideways, over, or along either diagonal. |
+| Nodes | Bend any shape by its dots. Click a dot and drag its round handle to turn the curve. |
+| Shapes | 134 shapes, each with its own sliders: moon phase, vortex blades, crown spikes… Every emblem shape comes in three or more versions: a plain tower, an archery tower or a clock tower. The colored ends of a slider go far past the normal limits. |
 | Line | Draw a line, add dots with a counter, or use the line to erase |
 | Eraser | Rub out parts of any shape |
-| Cut | Use any shape to cut through everything below it, or stamp out pieces like a cookie cutter |
+| Cut | Use any shape to cut through everything below it, or stamp out pieces like a cookie cutter. Hold Ctrl for neat, even cuts. |
 | Text | 16 fonts. Can bend around a circle. |
-| Paint | Color, blends, patterns, outline, glow, shadow, particles |
 | Connect | Drag one edge onto another. The shape turns, resizes or molds itself to fit. "Same shape only" ignores other kinds of shapes. Lines connect end to end. |
-| Pull | Drag a spike, horn or bump out of an edge, or push in a notch |
+| Pull | Drag a spike, horn or bump out of an edge, or push in a notch. Pull-outs can grow on other pull-outs, and each one can still be changed. |
 | Emblems | Ready-made emblems, and your own saved pieces |
 | Import | Add a picture: normal, only to look at, turned into shapes, or unhinged (shattered, melted, glitched…) |
 
-**Mirror** (in the top bar, or press M): everything you do also happens on the other side. Left and right, up and down, or all four sides.
+**Mirror** (in the top bar, or press M): everything you do also happens on the other side. Left and right, up and down, all four sides, or across either diagonal.
+
+**Grid**: select a shape and press Grid to see it repeated over the whole page, whatever its shape. With Magnet on, the shape jumps from place to place, and Copy fills the next free one. The grid is never exported.
+
+**Paint tab** (press P): color, glow, shadow, particles, blends and 18 patterns with up to eight colors, and up to eight outlines around each other. Copy the paint of one shape and paste it on others.
 
 **Hold Ctrl** while dragging to keep things neat: straight lines, even steps, tidy angles, same proportions. **Hold Shift** while changing a size to grow both sides at once. **Hold Alt** to stretch a corner freely.
 
 **Magnet**: corners, pulled spikes and line ends hold on to the corners and edges of other shapes. Shapes also line up, touch without a gap, keep even gaps, or become the same size as another shape.
 
-**Fuse and separate**: select a few shapes and press F to fuse them. A cuts them apart wherever they overlap, and B turns a fused shape back into the shapes it was made from.
+**Fuse and separate**: select a few shapes and press F to fuse them. **Fuse separate** makes them look like one shape, while every part keeps its own sliders, colors and particles. A cuts them apart wherever they overlap, and B turns a fused shape back into the shapes it was made from.
 
-**Crazy sliders**: twist, bend, melt, spike, shatter or glitch any shape, all at the same time. Or press **Go insane!** and see what comes out.
+**Crazy sliders**: twist, bend, melt, spike, shatter, slice, pixelate or glitch any shape, all at the same time. Or press **Go insane!** and see what comes out.
 
 **Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Rare surprises show up now and then. Choose how stable they are, how they move and where they come from, or press **Go insane!**
 
@@ -75,7 +78,7 @@ Open an [issue](https://github.com/invictus-1/emblemancer/issues) and describe w
 - `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js` and `extra.js` the surprises) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror, `ui/js/warp.js` the crazy sliders, and `ui/js/tunes.js` the songs.
 - `ui/js/stars.js` runs the optional star hunt. The editable crests live in `ui/js/presets.js`.
 - `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) `ui/js/pets.js` and `ui/js/toys.js` belong to the themes. `ui/js/flair.js` animates the buttons.
-- To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`, or to `ui/js/versions.js` if it is another version of one. Its sliders and menu picture appear by themselves.
+- To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`, or to `ui/js/versions.js` or `ui/js/emblems.js` if it is another version of one. Its sliders and menu picture appear by themselves.
 - `dev/test.js` drives every tool. Copy it to `ui/test.js`, open a new logo in the preview and run `await (await import('/test.js')).default()` in the console.
 - `pwsh dev/release.ps1 1.0.1 "What changed"` builds and publishes a version. The update button then finds it.
 

@@ -3,6 +3,7 @@
 import { TAU, rad, clamp, lerp, dist, node, poly, roundPoly, arcNodes, ellipse, fit, fitPts, scale, xf, move, spin, union, cut, overlap, tidy, bounds } from './geom.js';
 import { PI, up, polar, s, pct, rnd, joinAll, closed, mirror, put, range, blob, curve, ribbon, bar, leafAt } from './draw.js';
 import { versions } from './versions.js';
+import { emblems } from './emblems.js';
 
 export const SHAPES = {
   square: { name: 'Square', cat: 'Basic shapes', p: { round: pct('Round corners', 0), slant: pct('Slant', 0, -80, 80) },
@@ -275,7 +276,7 @@ const WILD = {
   mountain: { peaks: [1, 24], rough: [-200, 250], snow: [0, 100] }, paw: { toes: [1, 14], size: [5, 400], claws: [-200, 600] },
 };
 for (const [k, l] of Object.entries(WILD)) for (const [n, [lo, hi]] of Object.entries(l)) Object.assign(SHAPES[k].p[n], { lo, hi });
-Object.assign(SHAPES, versions(SHAPES));
+Object.assign(SHAPES, versions(SHAPES)); Object.assign(SHAPES, emblems(SHAPES));
 export const family = k => { const m = SHAPES[k]?.of || k; return [m, ...Object.keys(SHAPES).filter(n => SHAPES[n].of === m)]; }; // a shape and its other versions
 export const defaults = k => Object.fromEntries(Object.entries(SHAPES[k]?.p || {}).map(([n, d]) => [n, d.def]));
 
