@@ -34,6 +34,8 @@ export const ODD = { // which small ones come with which kind. bestiary.js knows
   lightning: ['toast', 'toaster', 'robot'], magic: ['bunny', 'hat', 'catduck'], pulse: ['disco', 'smile'], occult: ['cactus', 'pizza', 'wizard'], void: ['cow', 'sock', 'donut', 'duck'], rift: ['banana', 'sock', 'trex'], crystals: ['donut', 'diamond'], glitch: ['window', 'banana'], code: ['robot', 'donut', 'window'],
   tentacles: ['cactus', 'fish'], eyes: ['smile', 'donut'], maws: ['pizza', 'banana', 'toast'], ghosts: ['sock', 'skullcrown'], skulls: ['skullcrown', 'cactus'], bats: ['toaster', 'penguin'], spiders: ['hat', 'disco'], chains: ['lock', 'sock'], toxic: ['banana', 'fish', 'sock'],
   gears: ['robot', 'toaster'], bubbles: ['fish', 'duck', 'pizza'], ducks: ['catduck', 'penguin', 'jet'],
+  money: ['diamond', 'lock', 'robot'], magnet: ['robot', 'toaster', 'lock'], clouds: ['toaster', 'cow', 'rocket'], celestial: ['rocket', 'cow', 'donut'], holiday: ['bunny', 'pizza', 'sock'], songs: ['disco', 'smile', 'robot'], leaf: ['cactus', 'bunny', 'banana'], blood: ['skullcrown', 'fish'], meteor: ['trex', 'jet', 'rocket'],
+  shards: ['diamond', 'window'], dig: ['diamond', 'trex', 'lock'], pumpkin: ['hat', 'skullcrown', 'toast'], wild: ['cow', 'penguin', 'fish'], bees: ['donut', 'toast', 'banana'], masks: ['hat', 'smile', 'catduck'],
 };
 
 // ---------- rare ones that only belong to Type 2 ----------

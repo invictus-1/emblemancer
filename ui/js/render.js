@@ -3,6 +3,7 @@
 import { S, geo, mat, isLine, emit, worldBox, seen, crew, tucked, wide, within } from './model.js';
 import * as G from './geom.js';
 import { emitParts, drawParts, dropSprites, STILL, KINDS } from './parts.js';
+import { TYPES } from './types.js';
 const { rad, lerp, TAU, clamp } = G, { min } = Math;
 
 // ---------- patterns: one tile, 10 units wide. Used by both the canvas and SVG export ----------
@@ -106,7 +107,7 @@ function specOf(o, p) {
   else if (from === 'inside') { if (!g.deep) { g.deep = []; for (let i = 0; i < 900 && g.deep.length < 110; i++) { const x = lerp(g.b.x0, g.b.x1, rnd(i, 1)), y = lerp(g.b.y0, g.b.y1, rnd(i, 2)); if (G.inside(g.polys, [x, y])) g.deep.push(ray(x, y)); } } spots = g.deep.length ? to(g.deep) : null; }
   const edge = to(edgeSpots(g)); for (const s of edge) { b.x0 = Math.min(b.x0, s[0]); b.y0 = Math.min(b.y0, s[1]); b.x1 = Math.max(b.x1, s[0]); b.y1 = Math.max(b.y1, s[1]); }
   const w = b.x1 - b.x0, h = b.y1 - b.y0; if (!spots) { const k = { top: s => s[1] < b.y0 + h * .3, bottom: s => s[1] > b.y1 - h * .3, left: s => s[0] < b.x0 + w * .3, right: s => s[0] > b.x1 - w * .3 }[from]; spots = k ? edge.filter(k) : edge; if (!spots.length) spots = edge; }
-  return { flip: F, kind: KINDS[p.kind] ? p.kind : 'embers', type: p.type === 2 ? 2 : 1, back: !!p.back, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
+  return { flip: F, kind: KINDS[p.kind] ? p.kind : 'embers', type: TYPES[p.kind]?.[p.type - 1] ? p.type : 1, back: !!p.back, form: p.form || 'natural', from, color: p.color, color2: p.color2 || p.color, count: p.count, size: p.size, spread: p.spread, v: p.speed / 50, dir: rad(p.dir || 0), ch: 1 - (p.stab ?? 70) / 100, spots, shut: g.polys.some(P => P.c), c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], R: Math.hypot(w, h) * .4 };
 }
 
 // ---------- one object ----------

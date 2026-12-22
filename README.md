@@ -38,16 +38,17 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Crazy sliders**: twist, bend, melt, spike, shatter, slice, pixelate or glitch any shape, all at the same time. Or press **Go insane!** and see what comes out.
 
-**Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Choose how stable they are, how they move and where they come from, or press **Go insane!**
+**Particles**: 45 kinds, from embers and lightning to galaxies, theater masks and rubber ducks, and every kind has two to four types (big lightning bolts or small sparks, a black hole or a white hole, four holidays). Mix up to four at once: some pairs bring out a secret. Choose how stable they are, how they move and where they come from, or press **Go insane!**
 
-**Bestiary**: now and then a rare particle appears, from a slice of pizza (1 in 500 particles) to a space whale (1 in 6,000). There are 98 of them. Click one to catch it, and then summon it from the Bestiary in Collection whenever you like.
+**Bestiary**: now and then a rare particle appears, from a slice of pizza (1 in 500 particles) to a space whale (1 in 6,000). There are 119 of them. Click one to catch it, and then summon it from the Bestiary in Collection whenever you like.
 
-## Studio and Collection in 1.7.0
+## Studio and Collection
 
 Open **Studio** above the page controls. Select shapes first to work on just those layers. With nothing selected, the tools use all visible, unlocked artwork and skip references.
 
-- **Theme magic** previews a world's colors, glow and particles. **Materials** offers molten lava, cracked ice, polished gold, holographic metal and glowing crystal. Apply when ready. Undo works as usual.
-- **Evolution** shows six variations. Choose one to open it as a new drawing. The original stays in the Gallery.
+- **Theme magic** previews a world's colors, glow and particles. Apply when ready. Undo works as usual.
+- **Materials** covers your shapes in one of 25 textures. They are a surprise: press **Roll The Dice** to find them. The ones you have found stay there to pick.
+- **Evolution** turns your emblem into one of 29 new versions. Press **Roll The Dice** to find one, then **Make this one** to open it as a new drawing. The original stays in the Gallery.
 - **Chaos lab** mixes up to four particle kinds. With nothing selected it starts on the base layer to keep larger drawings responsive. Choose **Use all layers** to spread the mix. Start with a shape's current effects, name a recipe, then save it for another drawing. Check Collection for clues to two hidden worlds.
 - **In the scene** puts a snapshot of the page into the current Gallery scene. Show it again after changes, or choose **Hide my emblem**.
 - Under **Export**, choose **Animated GIF or video**. Pick Float, Breathe or Particles only. GIFs loop at 384 pixels on the long side. WebM records at 720 pixels on supported systems. Both use the page color or a dark backdrop on a transparent page.

@@ -1,6 +1,6 @@
 [package]
 name = "emblemancer"
-version = "1.10.0"
+version = "2.0.0"
 edition = "2021"
 description = "A fast, simple emblem and logo maker"
 publish = false

@@ -3,6 +3,7 @@
 import { RARE } from './rare.js';
 import { RARE2, SMALL, ODD } from './extra.js';
 import * as L from './legends.js';
+import { FRESH_RARE } from './freshrare.js';
 import './uniques.js'; // the detailed ones take their place in RARE and RARE2
 const { sin, floor } = Math;
 
@@ -37,8 +38,9 @@ for (const [k, name, text, n] of [
   ['magic', 'Night Butterfly', 'There are eyes on its wings.'], ['void', 'Big Bang', 'First there is nothing. Then there is everything.'], ['occult', 'The Wrong Ritual', 'They tried to summon a demon. The cactus got mixed in.'], ['rift', 'The Watcher', 'The great portal opens, and it looks through.'], ['glitch', 'Blue Screen', 'This drawing ran into a problem.'], ['tentacles', 'Flower with Teeth', 'It is hungry, not pretty.'],
   ['skulls', 'The Hand', 'It comes out of the ground and waves.'], ['bats', 'The Reaper', 'The ravens fly around him.'], ['spiders', 'Skull Spider', 'It wears a skull.'], ['gears', 'Broken Time', 'The clock runs backwards.'], ['bubbles', 'Lion\'s Mane Jellyfish', 'The biggest jellyfish in the sea. Do not touch the threads.'], ['ducks', 'Goose King', 'He screams, and his crown screams with him.'],
 ]) add('kind/' + k + '2' + (n ?? ''), 'kind', name, text, n === undefined ? RARE2[k] : o => RARE2[k]({ ...o, n }), { kind: k, type: 2 });
+for (const [kind, type, name, text, f] of FRESH_RARE) add('kind/' + kind + (type > 1 ? type : ''), 'kind', name, text, f, { kind, type });
 const OWN = {}; for (const e of Object.values(ALL)) if (e.kind) (OWN[e.kind + e.type] ||= []).push(e.id);
-export const own = (kind, type) => type === 2 && OWN[kind + 2] || OWN[kind + 1]; // the rare ones that belong to a kind. Without its own, Type 2 shares the one of Type 1
+export const own = (kind, type) => OWN[kind + type] || OWN[kind + 1]; // the rare ones that belong to a kind. A type without its own shares the one of Type 1
 
 // ---------- the small ones ----------
 for (const l of [

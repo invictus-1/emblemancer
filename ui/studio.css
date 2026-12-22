@@ -17,7 +17,6 @@
 .studio-options .g2 button { justify-content:flex-start; padding:6px; }
 .studio-options input, .wardrobe input, .studio-area select, .studio-options select { padding:8px; color:var(--ink); background:var(--raise); font:inherit; border:1px solid var(--line); border-radius:6px; min-width:0; }
 .studio-options progress { width:100%; accent-color:var(--acc); }
-.swatch { width:74px; height:38px; margin:6px 0; border-radius:8px; }
 .recipe-list { display:flex; flex-wrap:wrap; gap:5px; }
 .pet span { position:absolute; top:100%; padding:2px 6px; border-radius:8px; color:var(--ink); background:var(--panel); pointer-events:none; }
 #banner { position:fixed; top:24%; left:72%; width:min(19vh,19vw); transform:translate(-50%,-50%); pointer-events:none; opacity:.52; filter:drop-shadow(0 0 10px var(--acc)); }
@@ -36,3 +35,13 @@ body:not(.still) #banner.ember { animation:soar 18s linear infinite; }
 .bestiary .rares .sample.on { background:var(--raise); color:var(--ink); box-shadow:inset 0 0 0 3px var(--acc); }
 .unknown { display:grid; place-items:center; width:74px; height:74px; border-radius:50%; background:var(--raise); color:var(--dim); font-size:32px; font-weight:700; }
 .unknown.big { width:200px; height:200px; font-size:84px; }
+.surprises { max-height:min(52vh,520px); overflow-y:auto; align-content:start; padding-right:4px; }
+.studio-area .surprises .sample { display:flex; align-items:center; justify-content:flex-start; min-height:112px; padding:7px 4px; font-size:.88em; text-align:center; border-radius:var(--r); }
+.surprises .sample > canvas { width:100%; max-width:112px; aspect-ratio:160/92; border-radius:7px; }
+.surprises .place, .surprises .place canvas { width:78px !important; height:78px !important; display:block; flex:none; }
+.surprises .hidden-one { background:color-mix(in srgb,var(--raise) 45%,transparent); color:var(--dim); justify-content:center; } .surprises .hidden-one .unknown { width:48px; height:48px; font-size:22px; }
+.tally { white-space:nowrap; } .got { display:block; margin:8px 0 2px; color:var(--acc); font-size:1.1em; }
+.studio-area button.dice { min-height:46px; font-size:1.05em; }
+.die { display:grid; grid-template:repeat(3,1fr)/repeat(3,1fr); width:28px; height:28px; padding:4px; border-radius:6px; background:var(--acc-ink); } .die i { width:5px; height:5px; margin:auto; border-radius:50%; background:var(--acc); }
+.die.roll { animation:roll .28s linear infinite; }
+@keyframes roll { 0% { transform:rotate(0) translateY(0); } 50% { transform:rotate(180deg) translateY(4px) scale(1.12); } to { transform:rotate(360deg) translateY(0); } }

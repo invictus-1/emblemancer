@@ -2,6 +2,7 @@
 // A "spec" (made in render.js) holds the settings plus where particles start: spots = [x, y, normal x, normal y, contour].
 import { hash, ngon, circ, F, fig, eye, maw, spider, SIGN, FLAKES, COGS, comboFor } from './rare.js';
 import { TWO, crack } from './types.js';
+import { FRESH } from './fresh.js';
 import { blast, tear, realBat, CLUSTERS, popup, WHEELS, mesh } from './kinds.js';
 import { ALL, BIG as HUGE, RATE, LASTS, own, little } from './bestiary.js';
 const TAU = Math.PI * 2, { sin, cos, floor, round, min, max, sqrt, atan2, hypot, PI } = Math;
@@ -9,10 +10,11 @@ const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > 
 export const STILL = 7.3; // the moment used for pictures and when movement is off
 
 export const GROUPS = {
-  'Fire and sky': { embers: 'Embers', sparks: 'Sparks', flames: 'Flames', smoke: 'Smoke', boom: 'Explosion', wind: 'Wind', snow: 'Snow', stars: 'Twinkle stars', fireflies: 'Fireflies' },
-  Power: { lightning: 'Lightning', magic: 'Magic', pulse: 'Pulse', occult: 'Occult', void: 'Black hole', rift: 'Rift', crystals: 'Crystals', glitch: 'Glitch', code: 'Code rain' },
-  Creepy: { tentacles: 'Tentacles', eyes: 'Eyes', maws: 'Maws', ghosts: 'Ghosts', skulls: 'Skulls', bats: 'Bats', spiders: 'Spiders', chains: 'Chains', toxic: 'Toxic drips' },
-  Odd: { gears: 'Clockwork', bubbles: 'Bubbles', ducks: 'Rubber ducks' },
+  'Fire and sky': { embers: 'Embers', sparks: 'Sparks', flames: 'Flames', smoke: 'Smoke', boom: 'Explosion', wind: 'Wind', snow: 'Snow', stars: 'Twinkle stars', fireflies: 'Fireflies', clouds: 'Clouds', celestial: 'Celestial', meteor: 'Meteors' },
+  Power: { lightning: 'Lightning', magic: 'Magic', pulse: 'Pulse', occult: 'Occult', void: 'Black hole', rift: 'Rift', crystals: 'Crystals', glitch: 'Glitch', code: 'Code rain', magnet: 'Magnetic', shards: 'Shards', songs: 'Songs' },
+  Creepy: { tentacles: 'Tentacles', eyes: 'Eyes', maws: 'Maws', ghosts: 'Ghosts', skulls: 'Skulls', bats: 'Bats', spiders: 'Spiders', chains: 'Chains', toxic: 'Toxic drips', blood: 'Blood', pumpkin: 'Pumpkins', masks: 'Theater masks' },
+  Nature: { leaf: 'Leaves', wild: 'Wilderness', bees: 'Bees' },
+  Odd: { gears: 'Clockwork', bubbles: 'Bubbles', ducks: 'Rubber ducks', money: 'Money', holiday: 'Holidays', dig: 'Excavation' },
 };
 export const KINDS = Object.assign({}, ...Object.values(GROUPS)), MOST = 4; // how many kinds can be mixed
 export const FORMS = { natural: 'Normal', stream: 'Streams', vortex: 'Vortex', orbit: 'Orbit', burst: 'Burst out', suck: 'Suck in', fountain: 'Fountain', swarm: 'Swarm' };
@@ -86,7 +88,7 @@ function one(s, q, t) {
   const each = (n, f) => { for (let k = 0; k < n; k++) { const u = t * v / life(k) + hash(k, 2), cy = floor(u), R = j => hash(k + cy * 977, j); f(k, u - cy, R, spot(R(3))); } };
   const go = (P, a, R, i, f) => { if (nat && f) { o.ang = 0; f(); shake(q, o, t, i); } else fly(q, o, P, a, R, t, i); };
   const base = (P, i) => { const out = hypot(P[0] - cx, P[1] - cy) < 1 ? hash(i, 77) * TAU : atan2(P[1] - cy, P[0] - cx), b = nat ? (sp.length < 2 || q.from === 'centre' ? out : atan2(P[3], P[2])) : q.form === 'stream' ? q.dir : q.form === 'fountain' ? -PI / 2 + (hash(i, 78) - .5) * .9 : q.form === 'suck' ? out + PI : out; return { b, curl: q.form === 'vortex' || q.form === 'orbit' ? 2.2 : 0, x: q.form === 'suck' ? P[0] - cos(b) * D : P[0], y: q.form === 'suck' ? P[1] - sin(b) * D : P[1] }; }; // which way things grow out of the border
-  const big = q.type === 2 ? TWO[kind] : BIG[kind]; if (big) return big({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, calm, o, cx, cy, spot, flick, go, base, each: q.type === 2 ? (n, f) => each(max(1, round(q.count / n)), f) : each });
+  const fresh = FRESH[kind], big = fresh ? fresh[(q.type || 1) - 1] || fresh[0] : q.type === 2 ? TWO[kind] : BIG[kind]; if (big) return big({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, calm, o, cx, cy, spot, flick, go, base, each: q.type === 2 && !fresh ? (n, f) => each(max(1, round(q.count / n)), f) : each });
   each(q.count, (i, a, R, P) => {
     let x = P[0], y = P[1], z = Z * lerp(.5, 1.2, R(4)), al = sin(PI * min(1, a * 1.02)), ang = 0; const col = R(10) < .4 ? c2 : c;
     if (!nat) { fly(q, o, P, a, R, t, i); x = o.x; y = o.y; ang = o.ang; }

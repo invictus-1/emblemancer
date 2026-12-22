@@ -17,7 +17,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' data: blob:; base-uri 'none'; form-action 'none'";
 type Res<T> = Result<T, String>;
 
-enum Msg { Quit }
+enum Msg { Quit, Title(String) }
 
 fn err<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 fn saves() -> PathBuf { dirs::document_dir().unwrap_or_else(|| PathBuf::from(".")).join("Emblemancer") }
@@ -200,11 +200,12 @@ fn main() {
     let icon = Icon::from_rgba(include_bytes!("../assets/icon.rgba").to_vec(), 64, 64).ok();
     let window = WindowBuilder::new().with_title("Emblemancer").with_inner_size(LogicalSize::new(1360.0, 820.0)).with_min_inner_size(LogicalSize::new(980.0, 620.0)).with_maximized(true).with_window_icon(icon).with_background_color((8, 11, 9, 255)).build(&events).expect("window");
     let mut ctx = WebContext::new(dirs::data_local_dir().map(|d| d.join("Emblemancer")));
-    let px = events.create_proxy();
+    let (px, named) = (events.create_proxy(), events.create_proxy());
     let view = WebViewBuilder::new_with_web_context(&mut ctx)
         .with_background_color((8, 11, 9, 255))
         .with_asynchronous_custom_protocol("emb".into(), move |_, req, res| { let px = px.clone(); thread::spawn(move || res.respond(handle(req, &px))); })
         .with_navigation_handler(|u| u.starts_with("http://emb.localhost/") || u.starts_with("emb://localhost"))
+        .with_document_title_changed_handler(move |t| { let _ = named.send_event(Msg::Title(t)); })
         .with_hotkeys_zoom(false)
         .with_devtools(cfg!(debug_assertions))
         .with_url("emb://localhost/")
@@ -227,6 +228,7 @@ fn main() {
                 }
             }
             Event::UserEvent(Msg::Quit) => *flow = ControlFlow::Exit,
+            Event::UserEvent(Msg::Title(t)) => if t == "Emblemancer" || t == "Pixelmancer" { window.set_title(&t) },
             _ => {},
         }
     });

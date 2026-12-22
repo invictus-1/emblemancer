@@ -10,6 +10,7 @@ import { S, selected } from './model.js';
 import { COMBOS } from './rare.js';
 import { secrets, dress, tint } from './friends.js';
 import { finishes } from './materials.js';
+import { EVOS } from './evolutions.js';
 
 const quiet = text=>h('p',{class:'quiet'},text);
 function portrait(id, outfit = set.outfits[id] || {}, size = 82) {
@@ -48,7 +49,7 @@ function rarePic(e,px,alive) { // a picture, or a moving one that stops by itsel
 let shown='big', chosen='';
 function bestiary() {
   const all=Object.values(ALL), split=h('div',{class:'studio-split bestiary'}), have=all.filter(e=>got(e.id)).length;
-  const hint=e=>e.size==='big'?'Any kind of particle can bring it':'Comes with '+comesWith(e).map(k=>KINDS[k]).slice(0,4).join(', ')+(e.kind&&e.type===2?' (Type 2)':'');
+  const hint=e=>e.size==='big'?'Any kind of particle can bring it':'Comes with '+comesWith(e).map(k=>KINDS[k]).slice(0,4).join(', ')+(e.kind&&e.type>1?' (Type '+e.type+')':'');
   function draw() {
     const list=all.filter(e=>e.size===shown); let e=ALL[chosen];
     if(!e||e.size!==shown) e=list.find(q=>got(q.id))||list[0]; chosen=e.id; const mine=got(e.id);
@@ -114,8 +115,9 @@ export function collection(create, first = 0) {
           h('div',{class:'entry'},set.book['mix/'+name]?THEMES[k][0]:'Mix '+COMBOS.find(q=>q.name===name).k.map(v=>KINDS[v]).join(' + ')+' in Studio'))),
         h('h3',0,'Landmarks'),h('div',{class:'grid g3'},themes.map(([k,t])=>h('div',{class:'entry'},h('strong',0,t[0]),h('small',0,set.book['secret/'+k]?'★ '+secrets[k][3]:secrets[k][0])))));
     } else {
-      area.replaceChildren(quiet('Try a finish in Studio or combine particles in the Chaos lab. Each discovery stays here.'),
-        h('h3',0,'Materials'), h('div',{class:'grid g3'},Object.entries(finishes).map(([k,[name]])=>h('div',{class:'entry'},(set.book['finish/'+k]?'★ ':'')+name))),
+      area.replaceChildren(quiet('Roll the dice in Studio to find materials and evolutions, or combine particles in the Chaos lab. Each discovery stays here.'),
+        ...[['Materials','finish',finishes],['Evolutions','evo',EVOS]].flatMap(([title,what,all])=>{ const list=Object.entries(all), n=list.filter(([k])=>set.book[what+'/'+k]).length;
+          return [h('h3',0,title+' · '+n+' of '+list.length+' found'),h('div',{class:'grid g4'},list.map(([k,[name]])=>h('div',{class:'entry'},set.book[what+'/'+k]?'★ '+name:'?')))]; }),
         h('h3',0,'Particle secrets'),h('div',{class:'grid g3'},COMBOS.map(q=>h('div',{class:'entry'},
           h('strong',0,set.book['mix/'+q.name]?'★ '+q.name:'?'),h('small',0,q.k.map(k=>KINDS[k]).join(' + '))))));
     }

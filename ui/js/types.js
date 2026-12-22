@@ -1,4 +1,5 @@
 // Type 2 of every particle kind. Type 1 lives in parts.js. Same rule: everything is a pure function of time.
+import { FRESH_TYPES } from './fresh.js';
 import { hash, circ, star, twist, eye, spider, fig, F, SIGN } from './rare.js';
 import { portal, PORTALS, drake, raven, spirit, shell, SHELLS, mushroom, GEM, hand, clock, popup, frost } from './kinds.js';
 const TAU = Math.PI * 2, { sin, cos, floor, round, min, max, sqrt, atan2, hypot, abs, PI } = Math;
@@ -8,7 +9,7 @@ export const TYPES = {
   embers: ['Embers', 'Fire spirits'], sparks: ['Sparks', 'Fireworks'], flames: ['Flames', 'Dragon fire'], smoke: ['Smoke', 'Smoke rings'], boom: ['Explosions', 'Mushroom clouds'], wind: ['Gusts', 'Tornadoes'], snow: ['Snowflakes', 'Creeping frost'], stars: ['Twinkle', 'Constellations'], fireflies: ['Fireflies', 'Lanterns'],
   lightning: ['Big bolts', 'Small sparks'], magic: ['Magic dust', 'Butterflies'], pulse: ['Ripples', 'Heartbeat'], occult: ['Summoning', 'Candle ritual'], void: ['Black hole', 'White hole'], rift: ['Cracks', 'Portals'], crystals: ['Crystal spikes', 'Floating gems'], glitch: ['Glitch blocks', 'Broken signal'], code: ['Code rain', 'Circuits'],
   tentacles: ['Tentacles', 'Thorny vines'], eyes: ['Eyes', 'Night stalkers'], maws: ['Maws', 'Biting plants'], ghosts: ['Ghosts', 'Screaming souls'], skulls: ['Skulls', 'Skeleton hands'], bats: ['Bats', 'Ravens'], spiders: ['Spiders', 'Webs'], chains: ['Chains', 'Spiked flails'], toxic: ['Drips', 'Poison gas'],
-  gears: ['Gears', 'Crazy clocks'], bubbles: ['Bubbles', 'Jellyfish'], ducks: ['Ducks', 'Angry geese'],
+  gears: ['Gears', 'Crazy clocks'], bubbles: ['Bubbles', 'Jellyfish'], ducks: ['Ducks', 'Angry geese'], ...FRESH_TYPES,
 };
 
 // Constellations: stars on a grid from -5 to 5, then which ones are joined
