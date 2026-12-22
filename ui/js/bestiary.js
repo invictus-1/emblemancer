@@ -3,6 +3,7 @@
 import { RARE } from './rare.js';
 import { RARE2, SMALL, ODD } from './extra.js';
 import * as L from './legends.js';
+import './uniques.js'; // the detailed ones take their place in RARE and RARE2
 const { sin, floor } = Math;
 
 export const RATE = { small: 1 / 500, kind: 1 / 1000, big: 1 / 6000 }; // out of all particles that appear
@@ -23,17 +24,18 @@ for (const l of [
 
 // ---------- each kind has its own ----------
 for (const [k, name, text] of [
-  ['embers', 'Phoenix', 'It rises out of the embers.'], ['sparks', 'Firework', 'One rocket, one big bang.'], ['flames', 'Burning Skull', 'Its hair is on fire. It likes that.'], ['smoke', 'Smoke Skull', 'The smoke has a face.'], ['boom', 'Mushroom Cloud', 'You can see this one from far away.'],
+  ['embers', 'Phoenix', 'It rises out of the embers, reborn.'], ['sparks', 'Grand Firework', 'One rocket. The whole sky lights up.'], ['flames', 'Burning Skull', 'Its hair is on fire. It likes that.'], ['smoke', 'Smoke Skull', 'The smoke has a face.'], ['boom', 'Underground Explosion', 'First the ground bulges. Then it is raining rocks.'],
   ['wind', 'Tornado', 'It takes everything with it.'], ['snow', 'Snowman', 'It dances in the snow.'], ['stars', 'Supernova', 'A star ends with a flash.'], ['fireflies', 'Firefly Heart', 'The fireflies fly in the shape of a heart.'], ['lightning', 'Lightning Heart', 'Love at first strike.'],
-  ['magic', 'Magic Hat', 'There is a rabbit in it.'], ['pulse', 'Heartbeat', 'It beats once, for you.'], ['occult', 'Summoning Circle', 'An eye opens in the middle.'], ['void', 'Lost Planet', 'It falls into the black hole.'], ['rift', 'The One Who Climbs Out', 'It holds the edges open.'],
+  ['magic', 'Magic Hat', 'There is a rabbit in it.'], ['pulse', 'Radio Tower', 'It sends out signals. Is anybody listening?'], ['occult', 'Summoning Circle', 'An eye opens in the middle.'], ['void', 'Lost Planet', 'It falls into the black hole.'], ['rift', 'The One Who Climbs Out', 'Reality breaks, and it holds the edges open.'],
   ['crystals', 'Giant Diamond', 'It is far too big for a ring.'], ['glitch', 'Endless Pop-ups', 'Close one, and three more open.'], ['code', 'Space Invader', 'It moves down one row at a time.'],
   ['tentacles', 'Octopus', 'Now you know whose tentacles they are.'], ['eyes', 'The Giant Eye', 'It watches you draw.'], ['maws', 'The Dot Eater', 'It eats dots all day.'], ['ghosts', 'King Ghost', 'It kept its crown.'], ['skulls', 'Skull King', 'He is made of gold.'], ['bats', 'Bat and Moon', 'It flies past the full moon.'],
   ['spiders', 'Spider Queen', 'The web belongs to her.'], ['chains', 'The Great Lock', 'It rattles, and then it opens.'], ['toxic', 'Danger Sign', 'Do not touch the green stuff.'], ['gears', 'Old Clock', 'It runs a little too fast.'], ['bubbles', 'Goldfish in a Bubble', 'It has its own small sea.'], ['ducks', 'Duck King', 'All ducks bow.'],
 ]) add('kind/' + k, 'kind', name, text, RARE[k], { kind: k, type: 1 });
 for (const [k, name, text, n] of [
-  ['stars', 'Great Bear', 'The Big Dipper wakes up and walks away.', 0], ['stars', 'Hydra', 'Five heads made of stars.', 1], ['stars', 'Gemini', 'The twins step out of the sky and high-five.', 2], ['sparks', 'Skull Firework', 'The last rocket had a skull inside.'], ['flames', 'Fire-Breather', 'Stay out of the way.'], ['wind', 'Flying Farm', 'A cow, a duck and one sock.'], ['lightning', 'Lightning Net', 'Nothing gets through.'],
-  ['magic', 'Night Butterfly', 'There are eyes on its wings.'], ['void', 'Big Bang', 'First there is nothing. Then there is everything.'], ['occult', 'The Wrong Ritual', 'They tried to summon a demon. They got a cactus.'], ['rift', 'The Watcher', 'It looks through from the other side.'], ['glitch', 'Blue Screen', 'This drawing ran into a problem.'], ['tentacles', 'Flower with Teeth', 'It is hungry, not pretty.'],
-  ['skulls', 'The Hand', 'It comes out of the ground and waves.'], ['bats', 'The Reaper', 'The ravens fly around him.'], ['spiders', 'Skull Spider', 'It wears a skull.'], ['gears', 'Broken Time', 'The clock runs backwards.'], ['bubbles', 'Blue Whale', 'It swims past and blows.'], ['ducks', 'Goose King', 'He screams.'],
+  ['stars', 'Great Bear', 'The Big Dipper wakes up and walks away.', 0], ['stars', 'Hydra', 'Five heads made of stars.', 1], ['stars', 'Gemini', 'The twins step out of the sky and high-five.', 2], ['sparks', 'Skull Firework', 'The last rocket had a skull inside.'], ['flames', 'Fire-Breather', 'A whole dragon. Stay out of the way.'], ['wind', 'Cyclone', 'The cow is fine. It is in the eye of the storm.'], ['lightning', 'Ball Lightning', 'It floats around, and then it is gone.'],
+  ['fireflies', 'Hot Air Balloon', 'The duck is the captain.'], ['pulse', 'Heart Monitor', 'Beep. Beep. Beep.'],
+  ['magic', 'Night Butterfly', 'There are eyes on its wings.'], ['void', 'Big Bang', 'First there is nothing. Then there is everything.'], ['occult', 'The Wrong Ritual', 'They tried to summon a demon. The cactus got mixed in.'], ['rift', 'The Watcher', 'The great portal opens, and it looks through.'], ['glitch', 'Blue Screen', 'This drawing ran into a problem.'], ['tentacles', 'Flower with Teeth', 'It is hungry, not pretty.'],
+  ['skulls', 'The Hand', 'It comes out of the ground and waves.'], ['bats', 'The Reaper', 'The ravens fly around him.'], ['spiders', 'Skull Spider', 'It wears a skull.'], ['gears', 'Broken Time', 'The clock runs backwards.'], ['bubbles', 'Lion\'s Mane Jellyfish', 'The biggest jellyfish in the sea. Do not touch the threads.'], ['ducks', 'Goose King', 'He screams, and his crown screams with him.'],
 ]) add('kind/' + k + '2' + (n ?? ''), 'kind', name, text, n === undefined ? RARE2[k] : o => RARE2[k]({ ...o, n }), { kind: k, type: 2 });
 const OWN = {}; for (const e of Object.values(ALL)) if (e.kind) (OWN[e.kind + e.type] ||= []).push(e.id);
 export const own = (kind, type) => type === 2 && OWN[kind + 2] || OWN[kind + 1]; // the rare ones that belong to a kind. Without its own, Type 2 shares the one of Type 1

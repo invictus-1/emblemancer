@@ -40,7 +40,7 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Particles**: 30 kinds, from embers and lightning to clockwork, maws and rubber ducks, and every kind has two types (big lightning bolts or small sparks, a black hole or a white hole). Mix up to four at once: some pairs bring out a secret. Choose how stable they are, how they move and where they come from, or press **Go insane!**
 
-**Bestiary**: now and then a rare particle appears, from a slice of pizza (1 in 500 particles) to a space whale (1 in 6,000). There are 96 of them. Click one to catch it, and then summon it from the Bestiary in Collection whenever you like.
+**Bestiary**: now and then a rare particle appears, from a slice of pizza (1 in 500 particles) to a space whale (1 in 6,000). There are 98 of them. Click one to catch it, and then summon it from the Bestiary in Collection whenever you like.
 
 ## Studio and Collection in 1.7.0
 

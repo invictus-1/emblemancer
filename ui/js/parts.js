@@ -1,7 +1,8 @@
 // Particles. Everything is a pure function of time, so nothing is simulated or stored, and a worker can draw it on another processor core.
 // A "spec" (made in render.js) holds the settings plus where particles start: spots = [x, y, normal x, normal y, contour].
-import { hash, ngon, circ, F, fig, bat, eye, maw, spider, SIGN, FLAKES, COGS, comboFor } from './rare.js';
+import { hash, ngon, circ, F, fig, eye, maw, spider, SIGN, FLAKES, COGS, comboFor } from './rare.js';
 import { TWO, crack } from './types.js';
+import { blast, tear, realBat, CLUSTERS, popup, WHEELS, mesh } from './kinds.js';
 import { ALL, BIG as HUGE, RATE, LASTS, own, little } from './bestiary.js';
 const TAU = Math.PI * 2, { sin, cos, floor, round, min, max, sqrt, atan2, hypot, PI } = Math;
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -121,28 +122,25 @@ const BALL = circ(4.5), BIG = {
     for (let i = 0; i < n; i++) {
       const P = sp[floor((i + .5) * N / n) % N], z = Z * lerp(.7, 1.5, hash(i, 4)), jam = !steady && hash(floor(T * 2), i) < ch * .45; let x = P[0], y = P[1], g = (i % 2 ? -1 : 1) * (steady ? tick * .5 : T * (.6 + ch)) * Z / z + i;
       if (!nat) { fly(q, o, P, (t * v * .12 + hash(i, 2)) % 1, j => hash(i, j), t, i); x = o.x; y = o.y; } if (jam) { g += (hash(floor(t * 22), i) - .5) * .4; s.soft(x, y, z * 1.6, .5, '#ff9a1f'); }
-      s.shape(COGS[floor(hash(i, 6) * 3)], x, y, z * .2, g, flick(i), i % 2 ? c2 : c, 0, 1, 1);
+      if (hash(i, 8) > .55) { s.shape(COGS[floor(hash(i, 6) * 3)], x, y, z * .2, g, flick(i), i % 2 ? c2 : c, 0, 1, 1); continue; }
+      const n0 = [9, 12, 15][floor(hash(i, 6) * 3)], m = z * .85 / (n0 / 2 + .85), b = (nat ? atan2(P[3], P[2]) : o.ang) + (hash(i, 9) - .5) * 1.5, cog = (n, X, Y, G, col, co) => { s.shape(WHEELS[n], X, Y, m, G, flick(i), col, 0, 1, 1); s.dot(X, Y, m * .8, 1, co); }; cog(n0, x, y, g, i % 2 ? c2 : c, i % 2 ? c : c2); // two or three that turn each other
+      let from = [x, y, g, n0], to = b; for (let k = 0; k < 1 + (hash(i, 10) < .5); k++) { const n1 = [9, 12, 15, 18][floor(hash(i, 11 + k) * 4)], d = (from[3] + n1) / 2 * m, X = from[0] + cos(to) * d, Y = from[1] + sin(to) * d, G = mesh(to, from[2], from[3], n1); cog(n1, X, Y, G, (i + k) % 2 ? c : c2, (i + k) % 2 ? c2 : c); from = [X, Y, G, n1]; to = b + (hash(i, 13) < .5 ? -1.1 : 1.1); }
     }
     each(max(1, round(q.count / 4)), (i, a, R, P) => { if (nat) { const b = atan2(P[3], P[2]) + (R(5) - .5), r = a * D * lerp(.5, 1, R(6)); o.x = P[0] + cos(b) * r; o.y = P[1] + sin(b) * r + a * a * D * .4; } else fly(q, o, P, a, R, t, i + 60); const z = Z * lerp(.04, .09, R(4)); s.shape(R(8) < .35 ? 'M-5 0L-3.500 -2.500L-1.800 2.500L0 -2.500L1.800 2.500L3.500 -2.500L5 0' : COGS[0], o.x, o.y, z, a * 7 + i, min(1, (1 - a) * 3), i % 2 ? c : c2, R(8) < .35 ? 1 : 0, 1, 1); });
   },
   boom({ s, q, t, c, c2, D, Z, v, ch, nat, o, each, flick }) { // blast after blast
     each(max(1, round(q.count / 4)), (i, a0, R, P) => {
-      const a = a0 * 1.25; if (a > 1) return; if (nat) { const r = D * .55 * R(6); o.x = P[0] + P[2] * r; o.y = P[1] + P[3] * r; shake(q, o, t, i); } else fly(q, o, P, a * .6, R, t, i);
-      const { x, y } = o, r = (D * .22 + Z * 1.3) * lerp(.6, 1.2, R(4)), k = 1 - (1 - a) ** 3, f = (1 - a) ** 1.4, n = 9 + floor(R(7) * 5), p = [];
+      const a = a0 * 1.25, way = floor(R(11) * 8) - 2; if (a > 1) return; if (nat) { const r = D * .55 * R(6); o.x = P[0] + P[2] * r; o.y = P[1] + P[3] * r; shake(q, o, t, i); } else fly(q, o, P, a * .6, R, t, i);
+      const { x, y } = o, r = (D * .22 + Z * 1.3) * lerp(.6, 1.2, R(4)); if (way > 0) return blast(s, x, y, r, a, way, c, c2, t, i); const k = 1 - (1 - a) ** 3, f = (1 - a) ** 1.4, n = 9 + floor(R(7) * 5), p = [];
       for (let j = 0; j < 5; j++) { const b = j * TAU / 5 + R(8) * 6; s.dot(x + cos(b) * r * .75 * k, y + sin(b) * r * .75 * k - a * r * .4, r * .4 * (.4 + k) * (1 - a * .5), f * .3, '#59605c'); }
       for (let j = 0; j < n * 2; j++) { const b = j * PI / n + R(9), z = r * (j % 2 ? .5 : lerp(.85, 1.25, hash(j, i))) * k * (1 - a * a); p.push(x + cos(b) * z, y + sin(b) * z); } s.soft(x, y, r * 2 * (1 - a * .5), f * .6, c2); s.fill(p, f, c2); s.fill(p.map((m, j) => j % 2 ? y + (m - y) * .55 : x + (m - x) * .55), f, c); if (a < .25) s.dot(x, y, r * .45 * (1 - a * 4), 1, '#ffffff');
       s.ring(x, y, r * 1.5 * k, max(.4, r * .1 * (1 - a)), f, c); for (let j = 0; j < 8; j++) { const b = j * TAU / 8 + R(10) * 6 + hash(j, i) * .6, z = r * lerp(1.2, 2, hash(j, i + 3)) * k; s.line([x + cos(b) * z, y + sin(b) * z + a * a * r * .5, x + cos(b) * z * .82, y + sin(b) * z * .82 + a * a * r * .45], max(.4, r * .07), f, j % 2 ? c : c2); }
     });
   },
-  rift({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, o, each, flick }) { // cracks in reality. They open, leak, and close
+  rift({ s, q, t, c, c2, D, Z, ch, nat, o, each, flick }) { // reality cracks, the cracks open, and then they close again
     each(max(1, round(q.count / 6)), (i, a, R, P) => {
-      const K = 8, open = min(1, a * 4, (1 - a) * 3), len = D * lerp(.45, 1.05, R(6)) * min(1, a * 5), pts = []; let g = nat ? atan2(P[3], P[2]) + (R(5) - .5) * .7 : 0, x = P[0], y = P[1];
-      if (!nat) { fly(q, o, P, a * .7, R, t, i); x = o.x; y = o.y; g = o.ang + (R(5) - .5); } if (ch > .45) { const j = (hash(floor(t * 15), i) - .5) * D * (ch - .45) * .12; x += j; y -= j; }
-      for (let k = 0; k <= K; k++) { pts.push([x, y, g]); g += (hash(k + i * 13, floor(R(7) * 999)) - .5) * (1.1 + ch); x += cos(g) * len / K; y += sin(g) * len / K; }
-      const side = m => pts.map(([x, y, g], k) => { const w = Z * .62 * open * sin(PI * lerp(.12, 1, k / K)) * (k % 2 ? 1 : .6) * m; return [x - sin(g) * w, y + cos(g) * w]; }), rim = [...side(1), ...side(-1).reverse()].flat(), f = flick(i), M = pts[4];
-      s.soft(M[0], M[1], len * .55 + Z, open * .4 * f, c2); s.fill(rim, open, '#06000c'); s.line(rim, Z * .3, open * .35 * f, c2, true); s.line(rim, Z * .1, open * f, c, true);
-      for (const j of [2, 4, 5]) { let [X, Y, G] = pts[j]; G += R(8 + j) < .5 ? .9 : -.9; const b = [X, Y]; for (let k = 0; k < 3; k++) { G += (hash(k + j, i) - .5) * 1.2; X += cos(G) * len * .1; Y += sin(G) * len * .1; b.push(X, Y); } s.line(b, Z * .09, open * f, c); }
-      for (let j = 0; j < 4; j++) { const e = (t * v * .7 + hash(j, i)) % 1, B = pts[1 + j * 2]; s.rect(B[0] - sin(B[2]) * e * D * .25 * (j % 2 ? 1 : -1) - Z * .06, B[1] - e * D * .22, Z * .14, Z * .14, open * (1 - e), j % 2 ? c : c2); }
+      if (nat) { const r = D * lerp(.05, .7, R(5)); o.x = P[0] + P[2] * r; o.y = P[1] + P[3] * r; shake(q, o, t, i); } else fly(q, o, P, a * .7, R, t, i);
+      tear(s, o.x, o.y, nat ? atan2(P[3], P[2]) + (R(7) - .5) * 1.6 : o.ang + (R(7) - .5), D * lerp(.55, 1.15, R(6)) + Z, Z * .6 + D * .035, a, 1, c, c2, i + floor(R(9) * 999), t, flick(i), ch);
     });
   },
   maws({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, o, each, flick }) { // hungry mouths
@@ -168,7 +166,7 @@ const BALL = circ(4.5), BIG = {
   bats({ s, q, t, c, c2, D, Z, v, ch, nat, o, each, flick }) {
     each(max(1, round(q.count / 3)), (i, a, R, P) => {
       if (nat) { const k = R(5) < .5 ? -1 : 1, e = a * D * lerp(.7, 1.2, R(6)); o.x = P[0] + k * e * .8 + sin(a * 9 + i) * D * .1 * (1 + ch); o.y = P[1] - e * .55 + sin(a * 14 + i) * D * .07 * (1 + ch * 2); shake(q, o, t, i); } else fly(q, o, P, a, R, t, i);
-      bat(s, o.x, o.y, Z * lerp(.09, .24, R(4)), sin(t * 3 + i) * .25, min(1, a * 7, (1 - a) * 5) * flick(i), R(10) < .3 ? c2 : c, c2, t * lerp(11, 18, R(7)) * (.5 + v * .5) + i);
+      const main = R(10) < .3; realBat(s, o.x, o.y, Z * lerp(.09, .24, R(4)), sin(t * 3 + i) * .25, min(1, a * 7, (1 - a) * 5) * flick(i), main ? c2 : c, main ? c : c2, t * lerp(11, 18, R(7)) * (.5 + v * .5) + i);
     });
   },
   spiders({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, o, each, flick }) { // half of them walk along the border, half hang from threads
@@ -190,7 +188,7 @@ const BALL = circ(4.5), BIG = {
     each(max(1, round(q.count / 4)), (i, a, R, P) => {
       let g = atan2(P[3], P[2]), x = P[0], y = P[1]; if (!nat) { fly(q, o, P, a, R, t, i); x = o.x; y = o.y; g = o.ang; } const grow = min(1, a * 3) ** .6, end = max(0, (a - .82) / .18), f = flick(i);
       if (end) { for (let j = 0; j < 7; j++) { const b = g + (hash(j, i) - .5) * 2, r = D * .2 + end * D * .5 * hash(j, i + 4); s.shape('M-5 0L1 -1.600L5 0L1 1.600Z', x + cos(b) * r, y + sin(b) * r + end * end * D * .15, Z * .06, b + end * 5, 1 - end, j % 2 ? c : c2, 0, 1, 1); } return; }
-      for (const [d, k] of [[-.5 - R(5) * .3, .62], [.5 + R(6) * .3, .5 + R(7) * .2], [(R(8) - .5) * .3, 1]]) { const b = g + d * (1 + ch * .6), L = D * lerp(.35, .85, R(4)) * k * grow, w = min(L * .3, Z * .55 * k), u = [cos(b), sin(b)], A = (l, m) => [x + u[0] * l - u[1] * m, y + u[1] * l + u[0] * m]; s.fill([...A(0, w * .7), ...A(L * .72, w), ...A(L, 0), ...A(L * .72, -w), ...A(0, -w * .7)], .95 * f, c2); s.fill([...A(0, w * .1), ...A(L * .66, w * .15), ...A(L, 0), ...A(L * .72, -w), ...A(0, -w * .7)], .9 * f, c); s.line([...A(L * .1, w * .45), ...A(L * .62, w * .62)], max(.4, w * .13), .7, '#ffffff'); }
+      for (const [d, k, wide = 1, flat] of CLUSTERS[floor(R(11) * CLUSTERS.length)] || [[-.5 - R(5) * .3, .62], [.5 + R(6) * .3, .5 + R(7) * .2], [(R(8) - .5) * .3, 1]]) { const b = g + d * (1 + ch * .6), L = D * lerp(.35, .85, R(4)) * k * grow, w = min(L * .3, Z * .55 * k) * wide, u = [cos(b), sin(b)], A = (l, m) => [x + u[0] * l - u[1] * m, y + u[1] * l + u[0] * m]; if (flat) { s.fill([...A(0, w * .8), ...A(L * .82, w), ...A(L * .92, w * .5), ...A(L * .92, -w * .5), ...A(L * .82, -w), ...A(0, -w * .8)], .95 * f, c2); s.fill([...A(0, w * .15), ...A(L * .74, w * .2), ...A(L * .82, -w), ...A(0, -w * .8)], .9 * f, c); s.fill([...A(L * .82, w), ...A(L * .92, w * .5), ...A(L * .92, -w * .5), ...A(L * .82, -w), ...A(L * .74, w * .2)], .85 * f, '#ffffff'); continue; } s.fill([...A(0, w * .7), ...A(L * .72, w), ...A(L, 0), ...A(L * .72, -w), ...A(0, -w * .7)], .95 * f, c2); s.fill([...A(0, w * .1), ...A(L * .66, w * .15), ...A(L, 0), ...A(L * .72, -w), ...A(0, -w * .7)], .9 * f, c); s.line([...A(L * .1, w * .45), ...A(L * .62, w * .62)], max(.4, w * .13), .7, '#ffffff'); }
       const k = (t * .6 + R(9)) % 1; if (k < .2) s.shape(SIGN.star4, x + cos(g) * D * .4 * grow, y + sin(g) * D * .4 * grow, Z * .12 * sin(PI * k * 5), 0, 1, '#ffffff', 0, 1, 1);
     });
   },
@@ -229,6 +227,7 @@ const BALL = circ(4.5), BIG = {
   glitch({ s, q, t, sp, N, c, c2, D, Z, v, ch, nat, o, each, spot }) { // broken-signal blocks, plus slices of the outline jumping sideways
     const rate = lerp(2, 18, ch) * (.4 + v * .6), g = max(2, Z * .5), snap = n => round(n / g) * g, T = floor(t * rate);
     for (let i = 0; i < 7; i++) { const k = floor(t * rate * .6 + hash(i, 1)), R = j => hash(i * 71 + k, j); if (R(1) > .35 + ch * .6) continue; const a = floor(R(2) * N), m = floor(N * .04 + R(3) * N * .1), dx = (R(4) - .5) * D * (.25 + ch * .7), pts = []; for (let j = a; j < min(N, a + m) && sp[j][4] === sp[a][4]; j++) pts.push(sp[j][0] + dx, sp[j][1]); if (pts.length > 3) s.line(pts, Z * .3, .85, i % 2 ? c : c2); }
+    each(max(1, round(q.count / 6)), (i, a, R, P) => { if (nat) { o.x = snap(P[0] + P[2] * D * .5 + (R(5) - .5) * D * .7); o.y = snap(P[1] + P[3] * D * .45 + (R(6) - .5) * D * .5); } else fly(q, o, P, a, R, t, i + 20); if (hash(T, i + 9) < .12 + ch * .3) o.x += (hash(T, i) - .5) * D * .25; popup(s, o.x, o.y, (Z * 1.1 + D * .08) * lerp(.65, 1.2, R(4)) * min(1, a * 14), min(1, (1 - a) * 9), c, c2, t, i + floor(R(9) * 99), a); }); // pop-ups that nobody asked for
     each(q.count, (i, a, R, P) => {
       const k = T + floor(hash(i, 2) * 50), r = j => hash(i * 37 + k, j); if (r(1) > .55) return; let x = P[0] + (r(2) - .5) * D * (.5 + ch), y = P[1] + (r(3) - .5) * D * .6; if (!nat) { fly(q, o, P, a, R, t, i); x = o.x; y = o.y; }
       const w = g * (1 + floor(r(4) ** 2 * 9)), h = r(5) < .7 ? g * .5 : g; s.rect(snap(x) - w / 2, snap(y), w, h, r(6) < .3 ? .4 : .95, r(7) < .5 ? c : c2); if (r(8) < .15) s.rect(snap(x) - w * 2, snap(y) + g * 1.5, w * 4, max(.5, g * .12), .6, c);
