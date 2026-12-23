@@ -112,12 +112,12 @@ function specOf(o, p) {
 
 // ---------- one object ----------
 export function drawObj(ctx, o, zoom, t, max = 1400, parts = true) {
-  if (o.hide) return; const g = seen(o), open = o.k === 'line' && !o.closed, M = mat(o), bits = parts && o.parts.on && g.cs.length ? spec(o) : null;
-  ctx.save(); ctx.globalAlpha = o.op / 100; if (bits && o.parts.back) drawParts(ctx, bits, t, o.op / 100);
+  if (o.hide) return; const g = seen(o), open = o.k === 'line' && !o.closed, M = mat(o), puff = o.puff ?? 1, bits = parts && o.parts.on && puff && g.cs.length ? spec(o) : null; // puff, lit and z come from an animation
+  ctx.save(); ctx.globalAlpha = o.op / 100; if (bits && o.parts.back) drawParts(ctx, bits, t, o.op / 100 * puff);
   const light = (o, kind) => {
-    if (!o[kind].on || !seen(o).cs.length) return; const s = sprite(o, kind, zoom, max); ctx.save(); ctx.globalAlpha = o.op / 100;
+    const lit = kind === 'glow' ? o.lit ?? 1 : 1; if (!o[kind].on || !lit || !seen(o).cs.length) return; const s = sprite(o, kind, zoom * (o.zm || 1), o.low ? Math.min(o.low, max) : max); ctx.save();
     if (kind === 'shadow') ctx.translate(Math.cos(rad(o.shadow.ang)) * o.shadow.dist, Math.sin(rad(o.shadow.ang)) * o.shadow.dist);
-    ctx.transform(...mat(o)); ctx.drawImage(s.c, s.x, s.y, s.w, s.h); ctx.restore();
+    ctx.transform(...mat(o)); for (let i = 0; i < lit; i++) { ctx.globalAlpha = o.op / 100 * Math.min(1, lit - i); ctx.drawImage(s.c, s.x, s.y, s.w, s.h); } ctx.restore();
   }, all = crew(o), lit = all.length > 1 && all.includes(o) ? all[0] === o ? all : [] : [o]; // fused, but separate: the lowest one draws everyone's glow and shadow first, so none of it falls on a neighbor
   for (const kind of ['shadow', 'glow']) for (const q of lit) light(q, kind); if (!g.cs.length) return ctx.restore();
   ctx.save(); ctx.transform(...M);
@@ -130,7 +130,7 @@ export function drawObj(ctx, o, zoom, t, max = 1400, parts = true) {
     ctx.strokeStyle = o.stroke.color; ctx.lineWidth = o.stroke.w; ctx.lineJoin = 'round'; ctx.lineCap = o.stroke.cap === 'flat' ? 'butt' : 'round';
     if (o.stroke.dash) ctx.setLineDash([o.stroke.w * o.stroke.dash / 25 + .01, o.stroke.w * (1 + o.stroke.dash / 40)]); ctx.stroke(g.path);
   }
-  ctx.restore(); if (bits && !o.parts.back) drawParts(ctx, bits, t, o.op / 100); ctx.restore();
+  ctx.restore(); if (bits && !o.parts.back) drawParts(ctx, bits, t, o.op / 100 * puff); ctx.restore();
 }
 export { STILL };
 export function drawPage(ctx, zoom, t, { bg = true, objs = S.doc.objs, max = 1400 } = {}) {

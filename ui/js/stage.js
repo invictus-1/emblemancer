@@ -15,6 +15,8 @@ const { ap, inv, trs, xf, dist, clamp, rad, deg, normDeg } = G;
 let art, ui, ax, ux, W = 0, H = 0, D = 1, dirty = true, uiDirty = true, live = null, plan = null, C = {}, drag = null, hot = null, lastMove = null, hover = null, guides = [], space = false, bursts = [], t0 = performance.now();
 export const redraw = () => { dirty = uiDirty = true; wake(); };
 export const redrawUI = () => { uiDirty = true; wake(); };
+// While the Animation tab is open, film.js decides what is drawn and what the mouse does.
+let film = null; export const setFilm = f => { film = f; drag = hover = hot = null; guides = []; stopFx(); redraw(); };
 let awake = false; const wake = () => { if (!awake) { awake = true; requestAnimationFrame(tick); } };
 
 // ---------- view ----------
@@ -67,7 +69,7 @@ function drawArt(now) {
     for (const l of plan.l) if (l.c) { ax.setTransform(1, 0, 0, 1, 0, 0); ax.drawImage(l.c, l.x, l.y); } else { V(ax); if (l.o) safe(ax, l.o, z, t, 500, true); else drawParts(ax, l.spec, t, l.op); }
     return veil(ax);
   }
-  page(ax); V(ax); for (const o of objs) safe(ax, o, z, t); veil(ax);
+  page(ax); V(ax); if (film) film.paint(ax, z); else for (const o of objs) safe(ax, o, z, t); veil(ax);
 }
 
 // ---------- particles on another processor core, so the app itself stays free ----------
@@ -77,6 +79,11 @@ function startFx() {
   const [x, y] = scr([0, 0]), bmps = [], items = l.map(q => { if (!q.c) return { spec: q.spec, op: q.op }; const bmp = q.c.transferToImageBitmap(); bmps.push(bmp); return { bmp, x: q.x, y: q.y }; });
   fx.w.postMessage({ play: { id: fxId, items, D, view: S.view, w: art.width, h: art.height, quiet, luck, t0: performance.timeOrigin + t0 - STILL * 1000, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, bmps);
 }
+export function playFilm(q) { // the helper plays the whole animation by itself. q: { r, from, dir, speed, began }
+  if (!fx) return false; fxId++; fxWait = 1; const c = new OffscreenCanvas(art.width, art.height); page(c.getContext('2d')); const bg = c.transferToImageBitmap(), [x, y] = scr([0, 0]);
+  fx.w.postMessage({ film: { ...q, id: fxId, bg, D, view: S.view, w: art.width, h: art.height, min: set.fast ? 2 : 1, veil: { W, H, x, y, w: S.doc.w * S.view.z, h: S.doc.h * S.view.z, bg: C.bg, line: C.line } } }, [bg]); return true;
+}
+export const stopFilm = () => stopFx(), filmFrame = now => { if (!fxOn && film) drawArt(now); }; // until the helper has its first picture, the page draws it
 function stopFx() { if (!fx || (!fxOn && !fxWait)) return; fx.w.postMessage({ stop: 1 }); fx.c.style.zIndex = 0; fxOn = false; fxWait = 0; fxId++; }
 function initFx() {
   try {
@@ -86,7 +93,7 @@ function initFx() {
   } catch { fx = null; } // then the page itself draws them
 }
 function tick(now) {
-  awake = false; if (!S.doc || !W) return; const anim = moving() && !document.hidden && !document.body.classList.contains('home');
+  awake = false; if (!S.doc || !W) return; if (film) { if (dirty) { stopFx(); drawArt(now); lastArt = now; film.again(); } dirty = false; if (uiDirty) { uiDirty = false; drawUI(now); } return; } const anim = moving() && !document.hidden && !document.body.classList.contains('home');
   if (dirty) changed = now; if (dirty || !anim) stopFx();
   if (dirty || (anim && !fxOn && (!set.fast || now - lastArt > 30))) { const a = performance.now(); drawArt(now); const b = performance.now() - a, d = now - lastArt; slow = clamp(slow + (b > 12 || (d > 34 && d < 400) ? 1 : -1), 0, 12); lastArt = now; dirty = false; }
   if (anim && fx && !fxWait && !live && !drag && now - changed > 260) startFx();
@@ -116,7 +123,7 @@ const degText = d => `${Math.round(normDeg(d) * 10) / 10}°`;
 
 function drawUI(now) {
   ux.setTransform(D, 0, 0, D, 0, 0); ux.clearRect(0, 0, W, H); ux.lineJoin = 'round'; ux.setLineDash([]);
-  const s = selected(); drawGrid();
+  if (film) { film.ui({ ux, scr, line, dot, knobDot, badge, handles, arrowKnob, turnIcon, C, W, H, guides }); if (drag?.draw) drag.draw(); return; } const s = selected(); drawGrid();
   for (const g of guides) { ux.strokeStyle = C.acc; ux.lineWidth = 1; const a = scr(g[0]), b = scr(g[1]); line([a, b]); ux.setLineDash([5, 4]); ux.stroke(); ux.setLineDash([]); }
   if (Mir.mode()) { // the mirror line, and the twins of what is selected
     const c = scr(Mir.middle()); ux.globalAlpha = .55; ux.strokeStyle = C.acc; ux.lineWidth = 1.5; ux.setLineDash([10, 7]); if (Mir.mode() & 1) { line([[c[0], 0], [c[0], H]]); ux.stroke(); } if (Mir.mode() & 2) { line([[0, c[1]], [W, c[1]]]); ux.stroke(); } if (Mir.mode() > 3) { const k = Mir.mode() === 4 ? -1 : 1, L = W + H; line([[c[0] - L, c[1] - L * k], [c[0] + L, c[1] + L * k]]); ux.stroke(); } ux.setLineDash([]); for (const o of s) for (const t of Mir.twins(o)) if (!S.sel.includes(t.id)) trace(t, C.acc, 1.5); ux.globalAlpha = 1;
@@ -516,6 +523,7 @@ function caught(p) { // a click on a rare particle puts it in the Bestiary
 }
 let hoverKey = '', lastHover = null;
 function hoverAt(p, e = {}) {
+  if (film) { const r = film.hover(p, e); hover = null; const c = r?.cursor || 'default', spot = r?.spot ? scr(r.spot) : null; if (!spot) hot = null; else if (!hot || dist(hot.p, spot) > 1.5) hot = { p: spot, t: performance.now() - 200 }; if (ui.style.cursor !== c) ui.style.cursor = c; const k = `${hot?.p}`; if (k !== hoverKey) { hoverKey = k; redrawUI(); } return; }
   hover = null; lastHover = p; if (S.tool === 'cut') guides = []; let c = 'default', spot = null; const m = scr(p), o1 = S.sel.length === 1 ? selected()[0] : null;
   if (S.tool === 'select') {
     const s = selected(); if (s.length && !s.every(o => o.lock)) { const k = knobAt(m, frame(s)); if (k) { c = k.turn ? 'grab' : arrowCursor(k.a); spot = k.p; } }
@@ -540,7 +548,7 @@ const cursor = () => { ui.style.cursor = space ? 'grab' : S.tool === 'select' ? 
 export const busy = () => !!drag;
 let size = () => { }; export const resizeStage = () => size();
 const guard = f => e => { try { f(e); } catch (err) { console.error(err); drag = null; guides = []; endLive(); M.giveUp(); toast('That did not work, so it was put back.'); redraw(); } }; // a mistake in a tool puts the drawing back instead of breaking the app
-const nudge = guard(e => { if (!drag || !lastMove || drag.raw) return; drag.move(lastMove, { ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, clientX: lastMove.x, clientY: lastMove.y }); Mir.live(drag.settle); redrawUI(); }); // Ctrl or Space pressed while the mouse holds still
+const nudge = guard(e => { if (!drag || !lastMove || drag.raw) return; drag.move(lastMove, { ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, clientX: lastMove.x, clientY: lastMove.y }); if (!film) Mir.live(drag.settle); redrawUI(); }); // Ctrl or Space pressed while the mouse holds still
 export function initStage() {
   art = document.getElementById('art'); ui = document.getElementById('ui'); ax = art.getContext('2d', { alpha: false }); ux = ui.getContext('2d'); initFx(); const box = ui.parentElement, all = [art, ui, document.getElementById('fx')];
   for (const c of [art, ui]) c.addEventListener('contextrestored', () => { forget(); plan = snap = checker = null; redraw(); }); // the graphics card restarted: draw everything again
@@ -550,16 +558,16 @@ export function initStage() {
     if (first || needFit) { needFit = false; fitPage(); } else { S.view.x = W / 2 - c[0] * S.view.z; S.view.y = H / 2 - c[1] * S.view.z; } dirty = uiDirty = true; awake = false; tick(performance.now());
   }; new ResizeObserver(size).observe(box);
   ui.addEventListener('pointerdown', guard(e => {
-    document.activeElement?.blur?.(); if (drag) return; ui.setPointerCapture(e.pointerId); const p = toWorld(e), s = selected(), grip = S.tool === 'shape' || (S.tool === 'select' && s.length && !s.every(o => o.lock) && knobAt(scr(p), frame(s))); lastMove = null;
+    document.activeElement?.blur?.(); if (drag) return; ui.setPointerCapture(e.pointerId); const p = toWorld(e), s = selected(), grip = !film && S.tool === 'shape' || (!film && S.tool === 'select' && s.length && !s.every(o => o.lock) && knobAt(scr(p), frame(s))); lastMove = null;
     if (e.button === 1 || (space && !grip) || e.button === 2) { const v = { ...S.view }, x = e.clientX, y = e.clientY; drag = { pan: true, cursor: 'grabbing', raw(ev) { gesture(); S.view = { z: v.z, x: v.x + ev.clientX - x, y: v.y + ev.clientY - y }; dirty = true; emit('zoom'); }, up() { } }; ui.style.cursor = 'grabbing'; e.preventDefault(); return; }
-    if (e.button) return; if (S.tool === 'select' && !grip && caught(p)) return; drag = DOWN[S.tool](p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; redrawUI();
+    if (e.button) return; if (film) { drag = film.down(p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; return redrawUI(); } if (S.tool === 'select' && !grip && caught(p)) return; drag = DOWN[S.tool](p, e) || null; if (drag?.cursor) ui.style.cursor = drag.cursor; redrawUI();
   }));
-  ui.addEventListener('pointermove', guard(e => { const p = toWorld(e); if (!drag) return hoverAt(p, e); if (drag.raw) drag.raw(e); else { lastMove = Object.assign(p, { x: e.clientX, y: e.clientY }); drag.move(p, e); Mir.live(drag.settle); } redrawUI(); }));
+  ui.addEventListener('pointermove', guard(e => { const p = toWorld(e); if (!drag) return hoverAt(p, e); if (drag.raw) drag.raw(e); else { lastMove = Object.assign(p, { x: e.clientX, y: e.clientY }); drag.move(p, e); if (!film) Mir.live(drag.settle); } redrawUI(); }));
   const end = guard(e => { if (!drag) return; const d = drag, was = live; drag = null; guides = []; endLive(); d.up(); if (was || d.pan) redraw(); else redrawUI(); if (e.type === 'pointerup') hoverAt(toWorld(e), e); });
   ui.addEventListener('pointerup', end); ui.addEventListener('pointercancel', end); ui.addEventListener('pointerleave', () => { if (drag) return; hover = hot = null; hoverKey = ''; redrawUI(); }); ui.addEventListener('contextmenu', e => e.preventDefault());
   ui.addEventListener('wheel', e => { e.preventDefault(); if (drag && !drag.pan) return; const b = ui.getBoundingClientRect(); zoomBy(Math.pow(1.0016, -e.deltaY), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
-  ui.addEventListener('dblclick', e => { if (S.tool !== 'select') return; const o = hit(toWorld(e)); if (!o) return; if (o.g && S.sel.length > 1) { S.sel = [o.id]; emit('sel'); redraw(); } else if (o.k === 'text') emit('editText'); else setTool('nodes'); });
-  addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); if (!e.repeat) { nudge(e); again(e); } } }); const again = e => { if (!drag && hover && lastHover && S.tool === 'cut') { hoverAt(lastHover, e); redrawUI(); } }; addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); nudge(e); again(e); } }); addEventListener('blur', () => { space = false; });
+  ui.addEventListener('dblclick', e => { if (film || S.tool !== 'select') return; const o = hit(toWorld(e)); if (!o) return; if (o.g && S.sel.length > 1) { S.sel = [o.id]; emit('sel'); redraw(); } else if (o.k === 'text') emit('editText'); else setTool('nodes'); });
+  addEventListener('keydown', e => { if (e.code === 'Space' && !film && !/INPUT|TEXTAREA|BUTTON|SELECT/.test(document.activeElement?.tagName)) { if (!space) { space = true; if (!drag) ui.style.cursor = 'grab'; nudge(e); } e.preventDefault(); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); if (!e.repeat) { nudge(e); again(e); } } }); const again = e => { if (!drag && hover && lastHover && S.tool === 'cut') { hoverAt(lastHover, e); redrawUI(); } }; addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (!drag) cursor(); nudge(e); } else if (/^(Control|Shift|Alt)$/.test(e.key)) { if (e.key === 'Alt') e.preventDefault(); nudge(e); again(e); } }); addEventListener('blur', () => { space = false; });
   document.addEventListener('visibilitychange', redraw); on('draw', redraw); on('sel', redrawUI); on('mirror', redrawUI); on('fused', o => { burst(o); sound('fuse'); }); on('erased', () => sound('erase')); on('cut', () => sound('cut')); on('apart', l => { l.slice(0, 12).forEach(burst); sound('cut'); });
 }
 let needFit = false; export const fitSoon = () => { if (W && ui.parentElement.clientWidth) fitPage(); else needFit = true; };

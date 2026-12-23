@@ -49,7 +49,7 @@ fn unescape(s: &str) -> String {
 }
 fn export_path(name: &str) -> Res<PathBuf> {
     let n = unescape(name);
-    let ext_ok = [".jpg", ".png", ".svg", ".gif", ".webm"].iter().any(|e| n.ends_with(e));
+    let ext_ok = [".jpg", ".png", ".svg", ".gif", ".webm", ".mp4"].iter().any(|e| n.ends_with(e));
     if !ext_ok || n.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c)) { return Err("that name cannot be used".into()); }
     Ok(exports().join(n))
 }

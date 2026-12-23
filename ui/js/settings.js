@@ -30,7 +30,7 @@ export async function saveFile(name, blob) { // returns where it went
 export const showFolder = name => NATIVE && api('reveal/' + encodeURIComponent(name || ''), { method: 'POST' });
 
 // ---------- settings ----------
-export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, transitions: true, pets: {}, favorites: [], book: {}, outfits: {}, recipes: [], banners: {} };
+export const set = { theme: 'venom', motion: true, sound: true, vol: 40, scaleLines: true, font: 'cinzel', colors: [], big: false, seen: false, fast: false, notes: 'piano', tune: 'free', world: true, transitions: true, pets: {}, favorites: [], book: {}, outfits: {}, recipes: [], banners: {}, places: {} };
 export async function loadSettings() { try { Object.assign(set, JSON.parse(await kv.get('settings/main') || '{}')); } catch { /* start fresh */ } if (set.tune === 'mine') await loadSong(); }
 export const loadSong = async () => { try { const q = JSON.parse(await kv.get('settings/song') || 'null'); if (q?.parts?.length) setOwn(q); } catch { /* then there is no song yet */ } };
 let t, writing = Promise.resolve();

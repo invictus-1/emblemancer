@@ -1,6 +1,6 @@
 # Emblemancer
 
-A fast, simple maker of logos, emblems and icons for Windows. It makes JPG, PNG and SVG.
+A fast, simple maker of logos, emblems and icons for Windows. It makes JPG, PNG and SVG, and it can bring your art to life as a GIF or a video.
 
 This is just a small project I made for my brother, shaped by his ideas.
 
@@ -42,6 +42,24 @@ To get a newer version later, open Settings in the app and press **Check for upd
 
 **Bestiary**: now and then a rare particle appears, from a slice of pizza (1 in 500 particles) to a space whale (1 in 6,000). There are 119 of them. Click one to catch it, and then summon it from the Bestiary in Collection whenever you like.
 
+## Animation
+
+Open **Animation**, next to Studio. Every shape moves on its own, like a bone, and the drawing itself never changes.
+
+Click a shape, click a time at the bottom and drag the shape. That makes a node. Press Space to play.
+
+| Node | What it does |
+| --- | --- |
+| Move | The shape goes to another place. |
+| Rotator | The shape turns around the rotator. Drag the rotator anywhere, so a shape can also swing or go around another one. Hold Ctrl for rigid steps. |
+| Size | The shape grows, shrinks or stretches. |
+
+- **Time line**: drag nodes sideways. Closer together is faster, further apart is slower. Pick several at once by dragging a box around them.
+- **Switches on every node**: particles on or off, show or hide, and light. The light grows from **Initial Light** to **Final Light**. Put both on the same node to switch it on at once.
+- **Crazy sliders** work on nodes too, with their own **Go insane!** button.
+- **How it plays**: loop, smooth loop, back and forth, or once. A drawing can have as many animations as you like.
+- **Make a GIF or video**: GIFs up to 640 pixels, with a see-through background if you want. Videos up to Full HD or the size of your screen. Every picture is worked out one by one, so a slow PC makes the same smooth video. Windows needs a separate wallpaper app to show a video as the desktop background.
+
 ## Studio and Collection
 
 Open **Studio** above the page controls. Select shapes first to work on just those layers. With nothing selected, the tools use all visible, unlocked artwork and skip references.
@@ -50,8 +68,8 @@ Open **Studio** above the page controls. Select shapes first to work on just tho
 - **Materials** covers your shapes in one of 25 textures. They are a surprise: press **Roll The Dice** to find them. The ones you have found stay there to pick.
 - **Evolution** turns your emblem into one of 29 new versions. Press **Roll The Dice** to find one, then **Make this one** to open it as a new drawing. The original stays in the Gallery.
 - **Chaos lab** mixes up to four particle kinds. With nothing selected it starts on the base layer to keep larger drawings responsive. Choose **Use all layers** to spread the mix. Start with a shape's current effects, name a recipe, then save it for another drawing. Check Collection for clues to two hidden worlds.
-- **In the scene** puts a snapshot of the page into the current Gallery scene. Show it again after changes, or choose **Hide my emblem**.
-- Under **Export**, choose **Animated GIF or video**. Pick Float, Breathe or Particles only. GIFs loop at 384 pixels on the long side. WebM records at 720 pixels on supported systems. Both use the page color or a dark backdrop on a transparent page.
+- **In the scene** lets the page live in the current Gallery scene, with its animation and its particles: small, big, or as the whole background. Show it again after changes, or choose **Hide my emblem**.
+- Under **Export**, choose **Animated GIF or video**. Pick one of your animations, or Float, Breathe or Only the particles. A transparent page gets a dark backdrop, unless you make a see-through GIF.
 - In **Shapes**, choose **Pin shapes**, click the ones you want and choose **Done pinning**. Click again in pinning mode to unpin.
 
 **Collection** in the Gallery remembers pets, crests, landmarks and special effects. Pick a pet from any available world, try a name, color, hat or accessory, then press **Keep this pet**. Choose **Rotate visitors** to bring back the regular rotation.
@@ -79,6 +97,7 @@ Open an [issue](https://github.com/invictus-1/emblemancer/issues) and describe w
 - `ui/` is the whole app in plain JavaScript, with no build step. `node dev/serve.mjs` previews it at `http://localhost:4173`.
 - `src/main.rs` is the Windows shell (WebView2). `cargo build --release` makes `target/release/Emblemancer.exe`.
 - `ui/js/parts.js` draws the particles (`types.js` has Type 2, `rare.js`, `extra.js` and `legends.js` the rare ones, and `bestiary.js` their names and odds) and `ui/js/worker.js` runs them (and exports) on other processor cores. `ui/js/mirror.js` is the live mirror, `ui/js/warp.js` the crazy sliders, and `ui/js/tunes.js` the songs.
+- `ui/js/animate.js` works out where every shape is at any moment, `ui/js/film.js` is the Animation tab, and `ui/js/movie.js`, `gif.js` and `mp4.js` make the files.
 - `ui/js/stars.js` runs the optional star hunt. The editable crests live in `ui/js/presets.js`.
 - `ui/js/worlds.js` (scenes), `ui/js/wipes.js` (change-overs) `ui/js/pets.js` and `ui/js/toys.js` belong to the themes. `ui/js/flair.js` animates the buttons.
 - To add a shape, add one entry to `SHAPES` in `ui/js/shapes.js`, or to `ui/js/versions.js` or `ui/js/emblems.js` if it is another version of one. Its sliders and menu picture appear by themselves.

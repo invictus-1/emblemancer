@@ -23,8 +23,8 @@
 #banner img { width:100%; display:block; }
 #banner.blood { top:55%; left:22%; width:11vh; padding:1vh 0 3vh; border-top:4px solid #ffcf74; background:#670d26; clip-path:polygon(0 0,100% 0,100% 100%,50% 84%,0 100%); }
 .play #banner { opacity:1; }
-body:not(.still) #banner:not(.blood) { animation:drift 7s ease-in-out infinite alternate; }
-body:not(.still) #banner.ember { animation:soar 18s linear infinite; }
+body:not(.still) #banner:not(.blood, .film) { animation:drift 7s ease-in-out infinite alternate; }
+body:not(.still) #banner.ember:not(.film) { animation:soar 18s linear infinite; }
 @keyframes drift { to { transform:translate(-50%,-62%) rotate(5deg); } }
 @keyframes soar { from { left:-10%; top:23%; } 50% { top:15%; } to { left:110%; top:27%; } }
 @media(max-width:760px) { .studio-split { grid-template-columns:1fr; } .studio-preview,.wardrobe { position:static; } .studio-area .g4,.studio-area .g3 { grid-template-columns:1fr 1fr; } }

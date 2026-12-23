@@ -39,7 +39,7 @@ function recordMix(list) {
   }
   return combos.map(q=>q.name).join(' · ');
 }
-export function openStudio({copy, display, animate}) {
+export function openStudio({copy, display, animate, scene}) {
   const doc = S.doc, selection = selected(), targets = (selection.length ? selection : doc.objs).filter(editable);
   let theme = set.theme, finish = Object.keys(finishes).find(k=>have('finish',k)), evo = Object.keys(EVOS).find(k=>have('evo',k)), news = '', page = 0, allLayers = !!selection.length;
   const start = targets.find(o=>o.parts.on)?.parts;
@@ -111,9 +111,11 @@ export function openStudio({copy, display, animate}) {
         set.recipes.push({name:title,list:clone(list)}); keepSettings(); name.value=''; draw(); sound('save');
       })), h('div',{class:'recipe-list'},set.recipes.map(r=>btn(r.name,null,()=>{list=clone(r.list);draw();}))));
     } else {
-      opts.append(h('h3',0,THEMES[set.theme][0]), quiet('Show a snapshot of this page inside the Gallery scene. Use Play to see it up close.'),
-        btn('Show my emblem','stuff',()=>display(true),'main'), btn('Hide my emblem',null,()=>display(false)),
-        h('h3',0,'Living emblems'), btn('Animated GIF or video','export',animate));
+      const s = scene?.() || {anims:[],place:'small'}, pick = (label,list,now) => { const e = h('select',{'aria-label':label},Object.entries(list).map(([k,v])=>h('option',{value:k},v))); e.value = now; return [h('label',{class:'between'},label,e),e]; };
+      const [a,what] = pick('What moves',{none:'Only the particles',...Object.fromEntries(s.anims.map(q=>[q.id,q.name]))},s.anims.find(q=>q.id===s.now)?.id || s.anims[0]?.id || 'none'), [b,where] = pick('Place',{small:'Small, in the scene',big:'Big, in the middle',full:'The whole background'},s.place);
+      opts.append(h('h3',0,THEMES[set.theme][0]), quiet('This page lives in the Gallery scene of this theme, with its animation and its particles. Use Play to see it up close.'), a, b,
+        btn('Show my emblem','stuff',()=>display(true,what.value,where.value),'main'), btn('Hide my emblem',null,()=>display(false)),
+        h('h3',0,'Living emblems'), btn('Make a GIF or video','export',animate));
     }
     const ready = n!==1 || finish, scroll = n===1 && area.querySelector('.surprises')?.scrollTop || 0;
     const edited = new Map(draft.map(o=>[o.id,o]));

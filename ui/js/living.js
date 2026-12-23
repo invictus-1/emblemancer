@@ -1,65 +1,33 @@
-import { S } from './model.js';
-import { bake } from './render.js';
-import { openMid, h, btn } from './panels.js';
-import { saveFile, showFolder, NATIVE, sound } from './settings.js';
+// "Make a GIF or video": pick what moves, see it first, save it.
+import { S, toast } from './model.js';
+import { openMid, h, btn, seg, toggle, counter } from './panels.js';
+import { saveFile, showFolder, NATIVE, sound, set, keepSettings } from './settings.js';
+import { reel, total } from './animate.js';
+import { reelView } from './reelview.js';
 
-export function living(title) {
-  let stop;
-  const choices=h('select',{'aria-label':'Movement'},['Float','Breathe','Particles only'].map(v=>h('option',0,v)));
-  const status=h('p',{role:'status'},'Choose a movement and a file type.');
-  const progress=h('progress',{max:1,value:0,hidden:true});
-  const controls=h('div',{class:'row'},btn('Save GIF',null,()=>start(false),'main'));
-  if(window.MediaRecorder?.isTypeSupported('video/webm')) controls.append(btn('Save WebM video',null,()=>start(true)));
-  function start(video) {
-    const stamp=new Date().toISOString().replace(/[:.]/g,'-');
-    const doc=S.doc, file=title+' '+stamp+(video?'.webm':'.gif'), chunks=[];
-    const job=new Worker(new URL('./movie.js',import.meta.url),{type:'module'});
-    let recorder,stream,stopped=false,started;
-    controls.inert=true; progress.hidden=false; progress.value=0;
-    status.textContent='Drawing frames…';
-    stop=()=>{
-      stopped=true; job.terminate();
-      if(recorder?.state==='recording') recorder.stop();
-      stream?.getTracks().forEach(t=>t.stop());
-      controls.inert=false; progress.hidden=true;
+const MORE = { float: 'Float', breathe: 'Breathe', parts: 'Only the particles' };
+export function living(title, first) {
+  const doc = S.doc, anims = (doc.anims || []).filter(a => Object.values(a.tracks).some(l => l.length)), o = { kind: 'gif', gif: 384, video: 1080, clear: false, times: 1, ...set.movie, what: anims.some(a => a.id === first) ? first : anims[0]?.id || 'float' }; let job = null, view = null, name = '';
+  const mine = () => anims.find(a => a.id === o.what), film = () => reel(doc, mine() || null, { ready: true }), style = () => mine() || o.what === 'parts' ? '' : o.what, screen = () => { const k = devicePixelRatio || 1, l = [Math.max(window.screen.width, 640) * k, Math.max(window.screen.height, 360) * k], z = Math.min(1, 3840 / Math.max(...l)); return l.map(v => Math.round(v * z / 2) * 2); };
+  const size = () => { if (o.kind === 'video' && o.video === 'desk') return screen(); const m = o.kind === 'gif' ? o.gif : o.video, k = (o.kind === 'video' && m === 1080 ? Math.max(1080 / Math.min(doc.w, doc.h), 0) : m / Math.max(doc.w, doc.h)), z = Math.min(k, 1920 / Math.max(doc.w, doc.h)); return [doc.w, doc.h].map(v => Math.max(16, Math.round(v * z / 2) * 2)); };
+  const pic = h('div', { class: 'pic' }), ctl = h('div', { class: 'ctl' }), status = h('p', { role: 'status', class: 'quiet' }), progress = h('progress', { max: 1, value: 0, hidden: true });
+  const show = () => { const s = Math.min(1.5, devicePixelRatio || 1), z = 420 * s / Math.max(doc.w, doc.h), w = doc.w * z, t = doc.h * z; view?.end(); const c = h('canvas', { style: `width:${w / s}px;height:${t / s}px` }); pic.replaceChildren(c); view = reelView(c); view.play({ r: film(), w, h: t, back: o.kind === 'gif' && o.clear ? null : doc.bg || '#0b0f0c', slow: set.fast, style: style() }); };
+  const keep = () => { set.movie = { kind: o.kind, gif: o.gif, video: o.video, clear: o.clear, times: o.times }; keepSettings(); };
+  const stop = () => { job?.terminate(); job = null; progress.hidden = true; ctl.querySelectorAll('button,select').forEach(b => { b.disabled = false; }); }, say = (...l) => status.replaceChildren(...l);
+  function start() {
+    if (job) return; const r = film(), [w, ht] = size(), stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-'), long = total(r), fps = o.kind === 'gif' ? Math.min(20, 400 / long) : 30; job = new Worker(new URL('./movie.js', import.meta.url), { type: 'module' }); progress.hidden = false; progress.value = 0; say('Drawing every picture…'); ctl.querySelectorAll('button,select').forEach(b => { b.disabled = true; }); const me = job;
+    const fail = e => { if (job !== me) return; stop(); say('That did not work. ' + (e.message || 'Try it as a GIF.')); }; job.onerror = fail;
+    job.onmessage = async ({ data: m }) => {
+      if (job !== me) return; if (m.error) return fail(new Error(m.error)); if (!m.blob) { progress.value = (m.i + 1) / m.frames; if (m.i + 1 === m.frames) say('Packing the file…'); return; }
+      try { name = `${title}${mine() && anims.length > 1 ? ' ' + mine().name.replace(/[<>:"/\\|?*\x00-\x1f.]/g, '') : ''} ${stamp}.${m.type}`; const where = await saveFile(name, m.blob); if (job !== me) return; stop(); say(`Saved ${name} in ${where}. ${m.blob.size > 1e6 ? (m.blob.size / 1e6).toFixed(1) + ' MB' : Math.ceil(m.blob.size / 1e3) + ' KB'}`, ...(NATIVE ? [' ', btn('Open the folder', 'open', () => showFolder(name))] : [])); sound('save'); } catch (e) { fail(e); }
     };
-    const fail=e=>{stop(); status.textContent='Could not export. '+(e.message||'Try saving as GIF.');};
-    async function save(blob) {
-      if(stopped) return;
-      if(!blob.size) return fail(new Error('No frames recorded.'));
-      try {
-        const where=await saveFile(file,blob);
-        if(stopped) return;
-        status.textContent='Saved '+file+' in '+where;
-        if(NATIVE) status.append(btn('Open folder','open',()=>showFolder(file)));
-        sound('save'); stop();
-      } catch(e) {fail(e);}
-    }
-    const c=h('canvas'), g=c.getContext('2d');
-    job.onerror=fail;
-    job.onmessage=({data:m})=>{
-      try {
-        if(m.error) return fail(new Error(m.error));
-        if(m.blob) return save(m.blob);
-        if(m.done) {recorder.stop(); return;}
-        progress.value=(m.i+1)/m.frames;
-        if(!m.bitmap) return;
-        if(!recorder) {
-          c.width=m.bitmap.width; c.height=m.bitmap.height;
-          stream=c.captureStream(24); recorder=new MediaRecorder(stream,{mimeType:'video/webm'});
-          recorder.ondataavailable=e=>chunks.push(e.data);
-          recorder.onerror=fail;
-          recorder.onstop=()=>save(new Blob(chunks,{type:'video/webm'}));
-          recorder.start(); started=performance.now();
-        }
-        g.drawImage(m.bitmap,0,0); m.bitmap.close();
-        setTimeout(()=>{if(!stopped)job.postMessage('next');},Math.max(0,started+3000*progress.value-performance.now()));
-      } catch(e) {fail(e);}
-    };
-    job.postMessage({doc:{w:doc.w,h:doc.h,bg:doc.bg,imgs:doc.imgs,objs:doc.objs.filter(o=>!o.hide&&!o.ref).map(bake)},video,style:choices.value});
+    job.postMessage({ r, style: style(), kind: o.kind, w, h: ht, fps, delay: Math.max(5, Math.ceil(100 / fps)), times: o.times, clear: o.kind === 'gif' && o.clear });
   }
-  openMid([h('h2',0,'Living emblems'),h('div',{class:'studio-options'},
-    h('p',0,'Three seconds of movement. GIF loops at 384 px. Video uses 720 px where available. Transparent pages use a dark background.'),
-    h('label',{class:'between'},'Movement',choices),controls,progress,status,
-    h('small',0,'Closing stops a recording in progress. Particles only keeps the artwork still.'))],()=>stop?.());
+  function draw() {
+    const pick = (k, v, n) => h('button', { class: o[k] === v ? 'on' : '', onclick: () => { o[k] = v; keep(); draw(); show(); } }, n), what = h('select', { 'aria-label': 'What moves' }, anims.map(a => h('option', { value: a.id }, a.name)), Object.entries(MORE).map(([k, n]) => h('option', { value: k }, n))); what.value = o.what; what.addEventListener('change', () => { o.what = what.value; draw(); show(); }); const [w, t] = size(), gif = o.kind === 'gif';
+    ctl.replaceChildren(...[h('label', { class: 'between' }, 'What moves', what), !anims.length && h('p', { class: 'quiet' }, 'Make your own movements in the Animation tab. They will be in this list.'), h('h3', { style: 'margin:0' }, 'Kind of file'), h('div', { class: 'grid g2' }, pick('kind', 'gif', 'GIF'), pick('kind', 'video', 'Video')), h('p', { class: 'quiet' }, gif ? 'Works everywhere and always loops.' : 'Sharp and smooth, with all colors.'),
+      h('h3', { style: 'margin:0' }, 'Size'), h('div', { class: 'grid g3' }, gif ? [pick('gif', 256, 'Small'), pick('gif', 384, 'Normal'), pick('gif', 640, 'Big')] : [pick('video', 720, 'Normal'), pick('video', 1080, 'Full HD'), pick('video', 'desk', 'Desktop')]), h('span', { class: 'quiet' }, `${w} × ${t}` + (gif || o.video !== 'desk' ? '' : ', as big as your screen. Windows needs a wallpaper app, like Lively Wallpaper, to show a video as the desktop background.')),
+      gif ? toggle('See-through background', o.clear, v => { o.clear = v; keep(); draw(); show(); }) : counter('Times it plays', () => o.times, k => { o.times = Math.max(1, Math.min(20, o.times + k)); keep(); }), h('button', { class: 'main', style: 'min-height:48px', onclick: start }, gif ? 'Save GIF' : 'Save video'), progress, status].filter(Boolean));
+  }
+  openMid([h('h2', 0, 'Make a GIF or video'), h('div', { class: 'exp film-exp' }, pic, ctl)], () => { stop(); view?.end(); view = null; }); draw(); show();
 }

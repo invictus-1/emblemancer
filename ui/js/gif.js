@@ -1,9 +1,10 @@
 // GIF89a with a local palette per frame. Split populated RGB boxes at
 // their midpoint, prioritizing boxes with wide ranges and many pixels.
-function quantize(rgba) {
+function quantize(rgba, skip) { // skip: pixels that stay out, they get number 255
   const count = new Uint32Array(32768), pixels = new Uint16Array(rgba.length / 4), colors=[];
   for(let i=0,j=0;i<rgba.length;i+=4) {
     const k = (rgba[i]>>3)<<10 | (rgba[i+1]>>3)<<5 | rgba[i+2]>>3;
+    if(skip && skip[j]) { j++; continue; }
     pixels[j++]=k;
     if(!count[k]++) colors.push(k);
   }
@@ -18,7 +19,7 @@ function quantize(rgba) {
     return {keys,axis,split,score:range*Math.sqrt(size)};
   }
   const boxes=[box(colors)];
-  while(boxes.length<256) {
+  while(boxes.length<(skip?255:256)) {
     let at=0;
     for(let i=1;i<boxes.length;i++) if(boxes[i].score>boxes[at].score) at=i;
     const {score,keys,axis,split}=boxes[at];
@@ -36,7 +37,7 @@ function quantize(rgba) {
     }
     palette.set([r,g,b].map(c=>Math.round(c*255/(31*total))),3*i);
   });
-  return {palette,indices:Uint8Array.from(pixels,k=>map[k])};
+  return {palette,indices:Uint8Array.from(pixels,(k,i)=>skip && skip[i] ? 255 : map[k])};
 }
 function lzw(indices) {
   const bytes=[], dict=new Map();
@@ -72,13 +73,25 @@ function lzw(indices) {
   out.push(0);
   return new Uint8Array(out);
 }
-export function gif(w,h) {
+// clear: see-through where nothing is. Otherwise only what changed since the picture before is stored, which makes the file much smaller.
+export function gif(w,h,clear=false) {
+  let before=null;
   const bytes=(...a)=>new Uint8Array(a), size=bytes(w,w>>8,h,h>>8);
   const chunks=['GIF89a',size,bytes(112,0,0,33,255,11),'NETSCAPE2.0',bytes(3,1,0,0,0)];
   return {
     frame(rgba,delay) {
-      const {palette,indices}=quantize(rgba);
-      chunks.push(bytes(33,249,4,4,delay,delay>>8,0,0,44,0,0,0,0),size,bytes(135),palette,lzw(indices));
+      let x0=0,y0=0,x1=w,y1=h, skip=null; const now=new Uint32Array(rgba.buffer.slice(rgba.byteOffset,rgba.byteOffset+rgba.byteLength));
+      if(clear) { skip=new Uint8Array(w*h); for(let i=0;i<skip.length;i++) skip[i]=rgba[i*4+3]<110; }
+      else if(before) {
+        x0=w; y0=h; x1=y1=0; for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++,i++) if(now[i]!==before[i]) { if(x<x0) x0=x; if(x>=x1) x1=x+1; if(y<y0) y0=y; y1=y+1; }
+        if(!x1) { x0=y0=0; x1=y1=1; }
+        const W=x1-x0,H=y1-y0,part=new Uint8ClampedArray(W*H*4); skip=new Uint8Array(W*H);
+        for(let y=0,i=0;y<H;y++) for(let x=0;x<W;x++,i++) { const k=(y+y0)*w+x+x0; if(now[k]===before[k]) skip[i]=1; else part.set(rgba.subarray(k*4,k*4+4),i*4); }
+        rgba=part;
+      }
+      before=now;
+      const {palette,indices}=quantize(rgba,skip), W=x1-x0, H=y1-y0;
+      chunks.push(bytes(33,249,4,(clear?8:4)|(skip?1:0),delay,delay>>8,skip?255:0,0,44,x0,x0>>8,y0,y0>>8,W,W>>8,H,H>>8,135),palette,lzw(indices));
     },
     finish:()=>new Blob([...chunks,bytes(59)],{type:'image/gif'})
   };

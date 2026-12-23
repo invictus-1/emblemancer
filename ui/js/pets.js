@@ -1,4 +1,5 @@
 // The living Gallery: the moving scene behind it, the theme change-over, and a pet for every theme.
+import { reelView } from './reelview.js';
 import { hash, circ, F, fig, bat, spider, SIGN } from './rare.js';
 import { sinkOn } from './parts.js';
 import { TOYS } from './toys.js';
@@ -38,17 +39,24 @@ export function initWorld() {
       (set.theme==='storm' && abs(e.clientY-.61*b.height)<b.height*.05))) return explore();
     w?.postMessage({ poke: [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height] }); sound('tick'); } });
 }
-let bannerTask = 0;
+let bannerTask = 0, live = null; // live: the screen that plays an emblem with its movements
 async function banner(on) {
   const tag = ++bannerTask, k = set.theme, el = document.getElementById('banner');
-  el.hidden = true;
-  if (!on || !set.banners[k]) return;
+  if (!on || !set.banners[k]) { el.hidden = true; live?.stop(); return; }
+  let film = null; try { film = JSON.parse(await kv.get('settings/reel'+k)); } catch { /* an older one, only a picture */ }
+  if (tag !== bannerTask) return;
+  if (film?.items && live !== false) return alive(el, k, film, tag);
+  live && live.stop(); el.hidden = true; el.firstChild.hidden = false; if (el.children[1]) el.children[1].hidden = true;
   try {
     const url = JSON.parse(await kv.get('settings/banner'+k));
     if (tag !== bannerTask || !url?.startsWith('data:image/png')) return;
     el.firstChild.src = url;
-    el.className = k; el.hidden = false;
+    el.className = k; el.style.aspectRatio = ''; el.hidden = false;
   } catch { toast('Could not load the scene emblem.'); }
+}
+function alive(el, k, r, tag) {
+  const place = set.places[k] || 'small', full = place === 'full', z = min(1.5, devicePixelRatio || 1) * (set.fast ? .6 : full ? .8 : 1); let c = el.children[1]; if (!c) { c = document.createElement('canvas'); el.append(c); let dead = false; const v = reelView(c, { gone: () => { dead = true; live = false; banner(true); } }); if (dead) return; live = v; }
+  el.firstChild.hidden = true; c.hidden = false; el.className = `film ${place} ${k}`; el.style.aspectRatio = full ? '' : `${r.w} / ${r.h}`; el.hidden = false; live.play({ r, w: el.clientWidth * z, h: el.clientHeight * z, cover: full, back: full ? r.bg : null, slow: true, still: !set.motion });
 }
 export function explore() {
   const key = set.theme, [,x,y,name] = secrets[key];

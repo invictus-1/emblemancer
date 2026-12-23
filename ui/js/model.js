@@ -43,7 +43,7 @@ export function make(k, o = {}) {
 }
 export const nameOf = o => o.name || (o.k === 'text' ? (o.p.text || 'Text').split('\n')[0].slice(0, 22) : o.k === 'line' ? 'Line' : o.k === 'path' ? 'Free shape' : o.fill.t === 'img' ? 'Picture' : SHAPES[o.k].name);
 export const kindOf = o => o.k === 'path' ? o.was || 'path' : o.k === 'polygon' ? ({ 3: 'triangle', 4: 'square' }[o.p.sides] || 'polygon' + o.p.sides) : o.k; // what "Same shape" compares
-export const mat = o => trs(o.x, o.y, o.r);
+export const mat = o => o.z ? mul(trs(o.x, o.y, o.r), [o.z[0], 0, 0, o.z[1], 0, 0]) : trs(o.x, o.y, o.r); // z: grown or shrunk by an animation (see animate.js), never part of a drawing
 
 let GEO = new WeakMap();
 export const touch = o => { GEO.delete(o); };
@@ -261,8 +261,8 @@ const OLD = new WeakMap(), oldText = l => { let t = OLD.get(l); if (!t) OLD.set(
 export const packObj = o => { if (o.fz) { const { fz, ...q } = o; return `${text(q, o).slice(0, -1)},"fz":{"m":${JSON.stringify(fz.m)},"o":${oldText(fz.o)}}}`; } return text(o, o); };
 const text = (q, o) => { if (o.k !== 'path') return JSON.stringify(q); const g = geo(o); g.js ||= JSON.stringify(o.cs); const { cs, ...r } = q; return `{"cs":${g.js},${JSON.stringify(r).slice(1)}`; };
 export const imgsIn = objs => { const s = new Set(); const go = l => l.forEach(o => { if (o.fill?.img) s.add(o.fill.img); if (o.fz) go(o.fz.o); }); go(objs); return s; }; // every picture these shapes need
-const pack = old => { const was = new Set(old?.o); let size = 0; const o = S.doc.objs.map(q => { const t = packObj(q); if (!was.has(t)) size += t.length; return t; }); return { o, w: S.doc.w, h: S.doc.h, bg: S.doc.bg, sym: S.doc.sym || 0, size }; };
-const same = (a, b) => a.w === b.w && a.h === b.h && a.bg === b.bg && a.sym === b.sym && a.o.length === b.o.length && a.o.every((t, i) => t === b.o[i]);
+const pack = old => { const was = new Set(old?.o); let size = 0; const o = S.doc.objs.map(q => { const t = packObj(q); if (!was.has(t)) size += t.length; return t; }); return { o, w: S.doc.w, h: S.doc.h, bg: S.doc.bg, sym: S.doc.sym || 0, an: S.doc.anims?.length ? JSON.stringify(S.doc.anims) : '', size }; };
+const same = (a, b) => a.w === b.w && a.h === b.h && a.bg === b.bg && a.sym === b.sym && a.an === b.an && a.o.length === b.o.length && a.o.every((t, i) => t === b.o[i]);
 export const packed = () => `[${S.doc.objs.map(packObj).join(',')}]`;
 export function resetHistory() { hist = [pack()]; pos = 0; emit('hist'); }
 const sane = o => { const b = geo(o).b; return isFinite(o.x + o.y + o.r + o.w + o.h + (o.sx || 1) + (o.sy || 1) + b.x0 + b.x1 + b.y0 + b.y1); };
@@ -276,8 +276,8 @@ export function record() {
 }
 export const canUndo = () => pos > 0, canRedo = () => pos < hist.length - 1;
 function go(d) { hold(false); // objects that are the same on both sides are kept as they are, so only real changes are redrawn
-  if (!hist[pos + d]) return; pos += d; const q = hist[pos], sym = S.doc.sym || 0, now = new Map(S.doc.objs.map(o => [packObj(o), o]));
-  Object.assign(S.doc, { objs: q.o.map(t => now.get(t) || JSON.parse(t)), w: q.w, h: q.h, bg: q.bg, sym: q.sym }); S.sel = S.sel.filter(byId); S.nodeSel = null; S.pullSel = -1;
+  if (!hist[pos + d]) return; pos += d; const q = hist[pos], sym = S.doc.sym || 0, an = S.doc.anims?.length ? JSON.stringify(S.doc.anims) : '', now = new Map(S.doc.objs.map(o => [packObj(o), o]));
+  Object.assign(S.doc, { objs: q.o.map(t => now.get(t) || JSON.parse(t)), w: q.w, h: q.h, bg: q.bg, sym: q.sym }); if (q.an !== an) S.doc.anims = q.an ? JSON.parse(q.an) : []; S.sel = S.sel.filter(byId); S.nodeSel = null; S.pullSel = -1;
   if (q.sym !== sym) emit('mirror'); emit('sel'); emit('hist'); emit('changed'); emit('draw');
 }
 export const giveUp = () => go(0); // back to the last good moment
@@ -288,8 +288,10 @@ const sorted = () => selected();
 export function shift(f) { const done = hook.solo(selected()); f(); done(); commit(); } // move, turn or size by a button or number; mirror twins split or join as needed
 export function remove(objs = selected()) { const ids = objs.map(o => o.id); S.doc.objs = S.doc.objs.filter(o => !ids.includes(o.id)); S.sel = S.sel.filter(i => !ids.includes(i)); emit('sel'); commit(); }
 export const noTwin = o => { delete o.tw; delete o.tf; delete o.tc; return o; };
+// Animations: doc.anims = [{ id, name, len, play, tracks: { id of a shape: its nodes } }]. A copy of a shape moves like the first one.
+export function copyMoves(from, to, change = l => l) { for (const a of S.doc.anims || []) if (a.tracks[from]?.length) a.tracks[to] = change(clone(a.tracks[from])).map(n => ({ ...n, i: newId() })); }
 export function copies(objs, dx = 0, dy = 0) {
-  const gm = {}; return objs.map(o => { const c = clone(o); c.id = newId(); noTwin(c); c.x += dx; c.y += dy; if (c.g) c.g = gm[c.g] ||= newId(); if (c.fs) { if (objs.some(q => q !== o && q.fs === o.fs)) c.fs = gm[c.fs] ||= newId(); else delete c.fs; } return c; });
+  const gm = {}; return objs.map(o => { const c = clone(o); c.id = newId(); copyMoves(o.id, c.id); noTwin(c); c.x += dx; c.y += dy; if (c.g) c.g = gm[c.g] ||= newId(); if (c.fs) { if (objs.some(q => q !== o && q.fs === o.fs)) c.fs = gm[c.fs] ||= newId(); else delete c.fs; } return c; });
 }
 export function add(objs, sel = true) { S.doc.objs.push(...objs); if (sel) { S.sel = objs.map(o => o.id); S.nodeSel = null; S.pullSel = -1; emit('sel'); } emit('draw'); }
 export function duplicate() { if (!S.sel.length) return; const n = hook.next?.(), c = copies(sorted(), n ? 0 : 30, n ? 0 : 30); if (n) transform(snapshot(c), n); add(c); emit('born', c); commit(); } // n: with the grid on, the copy goes to the next free place
@@ -314,12 +316,15 @@ export function flipObj(o, c, kind) { // mirror across a line through c. kind: f
   if (dia) [o.x, o.y] = ap(G.flipMat(dia, c), [o.x, o.y]); else if (ver) o.y = 2 * c[1] - o.y; else o.x = 2 * c[0] - o.x;
   o.r = normDeg(G.flipTurn(o.r, dia)); if (o.gr || (dia && o.g)) o.gr = normDeg(G.flipTurn(o.gr || 0, dia)); touch(o);
 }
+export function flipMoves(l, b) { // the same nodes, seen in a mirror
+  const F = G.flipMat(b), turn = b === 3 ? 1 : -1; return l.map(n => { const q = { ...n }, v = (x, y) => { if (q[x] || q[y]) [q[x], q[y]] = ap(F, [q[x] || 0, q[y] || 0]); }; if (n.k === 'move') v('x', 'y'); else v('px', 'py'); if (n.k === 'turn') q.a = turn * n.a; return q; });
+}
 export function flip(ver) { const f = frame(); if (!f) return; selected().forEach(o => flipObj(o, f.c, ver)); emit('sel'); commit(); }
 export function mirrorCopy(ver) { // the same thing on the other side of the page
   const dia = ver === 4 || ver === 8 ? ver : 0;
   if (!S.sel.length) return; const s = sorted().filter(o => !(o.tw && S.doc.objs.some(q => q !== o && q.tw === o.tw && (q.tf ^ o.tf) === (dia || (ver ? 2 : 1))))); if (!s.length) return toast('Mirror is on, so the other side already has one.'); const c = copies(s), f = frame(), i = ver ? 1 : 0, b = sorted().map(worldBox), edge = Math.max(...b.map(q => i ? q.y1 : q.x1)), mid = (i ? S.doc.h : S.doc.w) / 2, at = Math.abs(f.c[i] - mid) < 2 ? edge : mid; let line = [at, at];
   if (dia) { const k = dia === 4 ? 1 : -1, on = p => p[0] + p[1] * k, page = [S.doc.w / 2, S.doc.h / 2]; if (Math.abs(on(f.c) - on(page)) < 3) { const far = Math.max(...s.flatMap(o => geo(o).polys.flatMap(P => P.pts.map(p => on(ap(mat(o), p)))))), d = (far - on(page)) / 2; line = [page[0] + d, page[1] + d * k]; } else line = page; } // already in the middle: put it right next to it
-  c.forEach(o => flipObj(o, line, ver)); const old = [...S.sel]; add(c); S.sel = [...old, ...c.map(o => o.id)]; emit('born', c); emit('sel'); commit();
+  c.forEach((o, i) => { flipObj(o, line, ver); copyMoves(s[i].id, o.id, l => flipMoves(l, dia || (ver ? 2 : 1))); }); const old = [...S.sel]; add(c); S.sel = [...old, ...c.map(o => o.id)]; emit('born', c); emit('sel'); commit();
 }
 export function centreOnPage() { const f = frame(); if (!f) return; shift(() => selected().forEach(o => { o.x += S.doc.w / 2 - f.c[0]; o.y += S.doc.h / 2 - f.c[1]; })); emit('ui'); emit('sel'); }
 export function ringCopies(n) { // n copies around the middle of the page
